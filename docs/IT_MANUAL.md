@@ -1,49 +1,81 @@
-# Record System IT 使用手冊
+# Record System IT 文件
 
-> 文件版本：2026-06-20  
-> 適用系統：Next.js + Supabase + Vercel
+更新日期：2026-07-12
 
-## 1. 文件目的
+技術棧：
 
-本文件提供 IT、系統管理者及後續開發人員查閱系統架構、資料關聯、登入權限、Migration、部署與故障排除方式。
+- Next.js App Router
+- React
+- TypeScript
+- Tailwind CSS
+- Supabase Auth
+- Supabase PostgreSQL
+- Supabase Storage
+- Supabase Realtime
+- Vercel
 
-目前狀態：
+---
 
-- **已完成**：登入、登出、帳號建立、角色指派、動態角色權限管理、廠家主檔新增與編輯。
-- **介面原型**：樣品、樣品庫存、報價單、任務、搜尋、匯出及進階儀表板。
-- **尚未完成**：上述業務模組的正式 Supabase CRUD、Storage 上傳、Realtime 與完整 RLS。
+## 1. 專案定位
 
-## 2. 系統技術架構
+Record System 是多人使用的 B2B 茶產業資料管理系統。
 
-```mermaid
-flowchart LR
-  U[使用者瀏覽器] --> V[Vercel / Next.js App Router]
-  V --> SC[Server Components]
-  V --> SA[Server Actions]
-  SC --> S[Service 商業邏輯]
-  SA --> S
-  S --> R[Repository 資料存取]
-  R --> A[Supabase Auth]
-  R --> P[Supabase PostgreSQL]
-  R -. 未來 .-> ST[Supabase Storage]
-  R -. 未來 .-> RT[Supabase Realtime]
+第一版重點：
+
+- 快速建檔
+- 廠家管理
+- 樣品管理
+- 樣品庫存
+- 報價單
+- 任務管理
+- 儀表板
+- 帳號登入
+- 角色權限
+- 系統選項
+
+目前仍屬測試階段，資料庫 table 與欄位後續仍可調整。  
+正式上線前可接受清空測試資料後重新套用 migration。
+
+---
+
+## 2. 專案結構概念
+
+本專案採三層式 / 分層式概念。
+
+```text
+Page / Component
+  ↓
+Actions / Route Handlers
+  ↓
+Service
+  ↓
+Repository
+  ↓
+Supabase PostgreSQL
 ```
 
-### 分層規則
+職責劃分：
 
-| 層級 | 位置 | 責任 |
+| 層級 | 位置 | 用途 |
 |---|---|---|
-| Page / Component | `src/app`、`src/components` | 顯示畫面、收集輸入 |
-| Actions / Route Handlers | `src/features/*/actions.ts` | 接收使用者操作、建立伺服器邊界 |
-| Service | `src/features/*/service.ts` | 權限判斷、商業規則、流程協調 |
-| Repository | `src/features/*/repository.ts` | Supabase 與資料庫存取 |
-| Schema / Types | `schema.ts`、`types.ts` | Zod 驗證與 TypeScript 型別 |
+| Page / Component | `src/app`, `src/components` | 畫面顯示與使用者互動 |
+| Actions / Route Handlers | `src/features/*/actions.ts` | 接收表單提交或使用者操作 |
+| Service | `src/features/*/service.ts` | 商業邏輯、權限判斷、流程規則 |
+| Repository | `src/features/*/repository.ts` | 資料庫存取 |
+| Schema / Types | `schema.ts`, `types.ts` | Zod 驗證與 TypeScript 型別 |
 
-Page 不應直接呼叫 Repository，也不應把商業規則寫在 `page.tsx`。
+原則：
+
+- 不要把正式業務邏輯直接寫在 `page.tsx`
+- Page 只負責組畫面
+- 資料庫操作集中在 Repository
+- 驗證邏輯集中在 Schema
+
+---
 
 ## 3. 環境變數
 
-本機放在 `.env.local`，Vercel 放在 Project Settings → Environment Variables。
+本機 `.env.local` 與 Vercel Environment Variables 需設定：
 
 ```text
 NEXT_PUBLIC_SUPABASE_URL
@@ -53,14 +85,27 @@ DATABASE_URL
 NEXT_PUBLIC_APP_URL
 ```
 
-注意事項：
+安全規則：
 
-- `SUPABASE_SERVICE_ROLE_KEY` 只允許在 Server 端使用。
-- 不可加上 `NEXT_PUBLIC_` 前綴。
-- `.env.local` 不可提交 Git。
-- Service Role Key 若曾外洩，應立即在 Supabase 重新產生並更新 Vercel。
+- `.env.local` 不可 commit
+- `SUPABASE_SERVICE_ROLE_KEY` 只能用於 Server 端
+- Client Component 不可讀取 service role key
+- 只有 `NEXT_PUBLIC_` 開頭的變數可暴露給前端
 
-## 4. 登入與 Session 流程
+---
+
+## 4. Auth 與角色權限資料流
+
+登入後系統會取得：
+
+- 使用者 ID
+- 使用者名稱
+- Email
+- 使用者狀態
+- 角色
+- 權限清單
+
+流程：
 
 ```mermaid
 sequenceDiagram
@@ -68,22 +113,19 @@ sequenceDiagram
   participant N as Next.js
   participant A as Supabase Auth
   participant D as PostgreSQL
+
   B->>A: Email / Password 登入
-  A-->>B: Auth Session Cookie
-  B->>N: 開啟受保護頁面
-  N->>A: getUser 驗證 Session
+  A-->>B: Session
+  B->>N: 進入系統
+  N->>A: getUser 驗證 session
   N->>D: 查詢 user_profiles / roles / permissions
-  D-->>N: 使用者角色與有效權限
-  N-->>B: 依權限顯示頁面與選單
+  D-->>N: 回傳角色與權限
+  N-->>B: 顯示可使用功能
 ```
 
-新 Auth 使用者建立後，`handle_new_auth_user()` Trigger 會自動：
+---
 
-1. 建立 `user_profiles`。
-2. 指派預設 `sales` 角色。
-3. Super Admin 可在 `/admin/users` 修改角色。
-
-## 5. 帳號、角色與權限 ER 圖
+## 5. Auth / RBAC 主要資料表
 
 ```mermaid
 erDiagram
@@ -97,54 +139,218 @@ erDiagram
     uuid id PK
     text email
   }
+
   USER_PROFILES {
     uuid id PK_FK
     text display_name
     boolean is_active
   }
+
   ROLES {
     uuid id PK
     text code UK
     text name
     boolean is_default
   }
+
   USER_ROLES {
-    uuid user_id PK_FK
-    uuid role_id PK_FK
-    uuid assigned_by
+    uuid user_id FK
+    uuid role_id FK
   }
+
   PERMISSIONS {
     uuid id PK
     text code UK
     text name
     text category
-    integer sort_order
   }
+
   ROLE_PERMISSIONS {
-    uuid role_id PK_FK
-    uuid permission_id PK_FK
-    uuid granted_by
+    uuid role_id FK
+    uuid permission_id FK
   }
 ```
 
-### 角色代碼
+---
 
-| 代碼 | 名稱 |
+## 6. 權限設計原則
+
+權限不建議完全由後台動態新增。
+
+建議模式：
+
+```text
+程式定義權限代碼
+後台分配角色擁有哪些權限
+```
+
+原因：
+
+- 權限會對應程式裡的判斷
+- 後台新增權限代碼不代表功能會自動出現
+- 新功能通常需要新增 UI、Action、Service、Repository 與權限判斷
+
+新增權限時建議流程：
+
+1. 新增 permission code
+2. 更新 TypeScript 權限型別
+3. 更新 access-control mapping
+4. 在需要的頁面或 action 加入權限判斷
+5. 更新 migration 或 seed
+6. 到後台角色權限頁勾選給對應角色
+
+範例：
+
+```text
+quotes.approve
+```
+
+此權限若要生效，程式需實作：
+
+- 顯示審核按鈕
+- Server Action 檢查是否有權限
+- Repository 執行更新
+- 寫入 log
+
+---
+
+## 7. 系統選項設計原則
+
+系統選項適合做成資料庫可調整。
+
+例如：
+
+- `customer_type`
+- `customer_source`
+- `development_status`
+- `task_type`
+- `task_status`
+- `quote_status`
+- `sample_category`
+- `sample_status`
+
+重要觀念：
+
+```text
+選項內容可以後台新增 / 停用 / 排序
+但新 type 要出現在哪個欄位，仍需程式綁定
+```
+
+例如程式指定：
+
+```ts
+optionLabels(systemOptions, "task_type", ["寄樣品", "回覆報價"]);
+```
+
+代表任務管理會讀取 `task_type` 的選項。  
+如果後台新增 `delivery_method`，但沒有頁面讀取它，畫面不會自動出現。
+
+---
+
+## 8. 主要業務資料表
+
+第一版常用資料表：
+
+| Table | 用途 |
 |---|---|
-| `super_admin` | 系統最高管理者 |
-| `admin` | 管理者 |
-| `project_manager` | 專案經理 |
-| `sales` | 業務 |
-| `assistant` | 助理 |
-| `owner` | 主管／老闆 |
+| `customers` | 廠家 / 客戶主資料 |
+| `sample_inventory` | 樣品庫存 |
+| `sample_records` | 送樣紀錄 |
+| `quotations` | 報價單主檔 |
+| `quotation_items` | 報價單品項 |
+| `customer_tasks` | 任務管理 |
+| `system_options` | 系統選項 |
+| `user_profiles` | 使用者基本資料 |
+| `roles` | 角色 |
+| `permissions` | 權限 |
+| `role_permissions` | 角色擁有哪些權限 |
+| `user_roles` | 使用者被指派哪些角色 |
 
-### 權限類別
+---
 
-目前權限涵蓋：儀表板、廠家、樣品、樣品庫存、報價、任務、附件、匯出、使用者管理及角色權限管理。
+## 9. 快速建檔與後台資料關係
 
-Super Admin 永久擁有所有權限；`users.manage` 與 `roles.manage` 不開放其他角色取得。
+快速建檔與後台廠家管理應共用同一份 `customers` 資料。
 
-## 6. 查詢使用者有效權限
+設計原則：
+
+- 快速建檔只要求必要欄位
+- 後台可補齊完整欄位
+- 不應建立兩套不同資料表
+- 權限不足時只能觀看，不可編輯
+
+快速建檔常見必填：
+
+- 廠商名稱
+- 區域
+- 聯絡人
+- 電話
+- 樣品需求
+
+後台可補齊：
+
+- 地址
+- Email
+- 官網 / 社群
+- 客戶類型
+- 客戶來源
+- 負責業務
+- 商業價值欄位
+- 策略思考
+- 附件
+
+---
+
+## 10. 側邊欄與後台入口
+
+管理後台目前使用左側導覽列。
+
+主導覽：
+
+- 儀表板
+- 廠家管理
+- 樣品管理
+- 樣品庫存
+- 報價單
+- 任務管理
+
+底部區塊：
+
+- 系統管理
+- 使用者帳號 / 登出
+
+Super Admin 才可看到系統管理。
+
+系統管理下拉項：
+
+- `/admin/users`
+- `/admin/roles`
+- `/admin/settings`
+
+快速建檔模式不顯示後台管理入口，避免業務建檔畫面過度複雜。
+
+---
+
+## 11. Migration 執行原則
+
+目前專案 migrations 放在：
+
+```text
+supabase/migrations
+```
+
+測試階段如果資料結構調整，可以新增 migration 或直接清空測試資料後重建。
+
+正式上線前需注意：
+
+- 不可任意 drop 正式資料表
+- migration 需可追蹤
+- 欄位改名需考慮資料轉換
+- RLS policy 需同步檢查
+
+---
+
+## 12. 常用查詢：查看使用者角色與權限
 
 ```sql
 select
@@ -170,156 +376,50 @@ where users.email = 'user@example.com'
 group by users.id, users.email, profiles.display_name, profiles.is_active;
 ```
 
-## 7. 業務資料結構
+---
 
-```mermaid
-erDiagram
-  AUTH_USERS ||--o{ CUSTOMERS : creates
-  USER_PROFILES ||--o{ MAIN_RECORDS : creates
-  MAIN_RECORDS ||--o{ RECORD_DETAILS : contains
-  MAIN_RECORDS ||--o{ RECORD_LOGS : changes
-  MAIN_RECORDS ||--o{ RECORD_ATTACHMENTS : owns
-  USER_PROFILES ||--o{ EDIT_LOCKS : locks
-  USER_PROFILES ||--o{ USER_ACTIVITY_LOGS : generates
+## 13. 開發 / 驗證指令
 
-  CUSTOMERS {
-    uuid id PK
-    text record_no UK
-    text name
-    text region
-    text contact_name
-    text phone
-    text_array sample_requests
-    text development_status
-    text completion_status
-    integer version
-  }
-
-  MAIN_RECORDS {
-    uuid id PK
-    text title
-    text status
-    text description
-    integer version
-    boolean is_deleted
-  }
-  RECORD_DETAILS {
-    uuid id PK
-    uuid record_id FK
-    text field_key
-    jsonb field_value
-  }
-  EDIT_LOCKS {
-    text table_name
-    uuid record_id
-    uuid locked_by
-    timestamptz expires_at
-    uuid lock_token
-  }
-  RECORD_LOGS {
-    uuid id PK
-    uuid record_id FK
-    jsonb old_data
-    jsonb new_data
-  }
-  RECORD_ATTACHMENTS {
-    uuid id PK
-    uuid record_id FK
-    text storage_path
-  }
-```
-
-`customers` 是快速建檔與後台共用的正式廠家主檔。樣品、庫存、報價與任務尚未建立正式關聯資料表；`main_records` 等初始通用表保留作為早期骨架。
-
-## 8. Migration 套用順序
-
-到 Supabase Dashboard → SQL Editor 依序執行：
-
-1. `001_initial_schema.sql`
-2. `002_auth_roles.sql`
-3. `003_role_permissions.sql`
-4. `004_customers.sql`
-
-每份 Migration 只執行一次。新增結構時建立下一個編號，例如：
-
-```text
-005_sample_management.sql
-006_quote_management.sql
-```
-
-不要直接修改已在正式環境執行過的 Migration。
-
-## 9. 新增頁面或功能的權限流程
-
-若新頁面可沿用既有權限，不需新增 `permissions` 資料。例如報價詳細頁沿用 `quotes.view`。
-
-若是新的獨立能力：
-
-1. 建立新 Migration，新增 permission code。
-2. 更新 `PermissionCode` TypeScript 型別。
-3. 更新 Zod `permissionCodeSchema`。
-4. 在 Page 檢查查看權限。
-5. 在 Server Action / Service 再次檢查新增、修改或刪除權限。
-6. 建立對應 RLS Policy。
-7. 到 `/admin/roles` 指派給角色。
-
-範例：
-
-```sql
-insert into public.permissions
-  (code, name, category, description, sort_order)
-values
-  ('quotes.approve', '審核報價單', '報價管理', '允許審核報價', 52);
-```
-
-新權限會由 Trigger 自動授予 Super Admin。
-
-## 10. 部署檢查
+建置：
 
 ```bash
 npm run build
 ```
 
-部署前確認：
+若需分開確認：
 
-- Migration 已先套用到 Supabase。
-- Vercel 環境變數完整。
-- `.env.local` 未被 Git 追蹤。
-- Service Role Key 未出現在 Client Component。
-- 新增、修改及刪除操作都有 Server 端權限驗證。
-- RLS 已啟用並完成必要 Policy。
-
-## 11. 常見故障
-
-### PGRST205：找不到資料表
-
-```text
-Could not find the table 'public.permissions' in the schema cache
+```bash
+npm run lint
+npm run build
 ```
 
-原因：程式已部署，但 Migration 尚未套用。請執行缺少的 Migration，再重新整理或重新登入。
+目前本專案也常用直接呼叫本機 Node runtime 的方式執行 TypeScript / ESLint / Next build。  
+正式交付前至少需確認：
 
-### 登入後被導回登入頁
+- TypeScript 無錯誤
+- ESLint 無錯誤
+- Next.js build 成功
 
-檢查：
+---
 
-- Auth 使用者是否存在。
-- `user_profiles.is_active` 是否為 `true`。
-- `user_roles` 是否有角色。
-- 該角色是否存在於 `roles`。
+## 14. 後續新增頁面的注意事項
 
-### 看不到帳號／權限管理
+新增功能頁面時請同步確認：
 
-只有 `super_admin` 角色可以進入 `/admin/users` 與 `/admin/roles`。
+1. 是否需要新 table
+2. 是否需要 system option type
+3. 是否需要新 permission code
+4. 是否需要 RLS policy
+5. 是否需要附件上傳
+6. 是否需要 log
+7. 是否需要匯出
+8. 是否需要顯示在儀表板
+9. 是否需要加入側邊導覽列
+10. 是否需要更新使用者文件與 IT 文件
 
-### 權限更新後畫面沒有變化
+建議新功能完成後同步更新：
 
-重新整理頁面或登出後重新登入，讓 Server Component 重新取得有效權限。
+- `docs/USER_GUIDE.md`
+- `docs/IT_MANUAL.md`
+- `docs/TEST_PLAN.md`
 
-## 12. 維護紀錄
-
-每次新增模組時，至少同步更新：
-
-- 本文件的架構、資料表與權限章節。
-- `USER_GUIDE.md` 對應模組操作。
-- Migration 編號與部署注意事項。

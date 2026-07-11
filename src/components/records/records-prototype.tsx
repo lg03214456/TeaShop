@@ -7,6 +7,8 @@ import { SampleManagementView } from "@/components/records/sample-management-vie
 import { SampleInventoryView } from "@/components/records/sample-inventory-view";
 import { TaskManagementView } from "@/components/records/task-management-view";
 import { roleLabels, useAccessControl } from "@/features/auth/access-control";
+import { signOutAction } from "@/features/auth/actions";
+import type { RoleCode, RolePreviewOption } from "@/features/auth/types";
 import type { SampleInventoryItem } from "@/features/inventory/types";
 import type { Quotation } from "@/features/quotes/types";
 import type { SampleRecord } from "@/features/samples/types";
@@ -334,7 +336,12 @@ export function RecordsPrototype({
   onSampleRecordsChange,
   onQuotationsChange,
   onTasksChange,
+  rolePreviewOptions = [],
   previewRole,
+  showAdminTools = false,
+  onPreviewRoleChange,
+  displayName,
+  email,
 }: {
   customerRecords: CustomerRecord[];
   inventoryItems: SampleInventoryItem[];
@@ -346,11 +353,19 @@ export function RecordsPrototype({
   onSampleRecordsChange: (records: SampleRecord[]) => void;
   onQuotationsChange: (quotations: Quotation[]) => void;
   onTasksChange: (tasks: CustomerTask[]) => void;
-  previewRole?: string;
+  rolePreviewOptions?: RolePreviewOption[];
+  previewRole?: RoleCode | "";
+  showAdminTools?: boolean;
+  onPreviewRoleChange?: (role: RoleCode | "") => void;
+  displayName: string;
+  email: string;
 }) {
   const { role, permissions } = useAccessControl();
   const [view, setView] = useState<View>("dashboard");
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [adminMenuOpen, setAdminMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const customerRows = useMemo<Customer[]>(() => customerRecords.map((record, index) => ({
     id: index + 1,
     recordId: record.id,
@@ -398,13 +413,138 @@ export function RecordsPrototype({
 
   return (
     <div className="min-h-screen bg-[#f5f7f4] text-slate-900">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-[#173f35] text-white lg:flex">
-        <div className="border-b border-white/10 px-6 py-6"><div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-white/10 text-xl">葉</span><div><p className="font-semibold tracking-wide">品超製茶</p><p className="mt-0.5 text-[10px] uppercase tracking-[0.2em] text-white/45">Customer Data System</p></div></div></div>
-        <nav className="flex-1 space-y-1 px-3 py-6">{allowedNavigation.map((item) => <button key={item.id} type="button" onClick={() => setView(item.id)} className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm transition ${activeView === item.id ? "bg-white text-emerald-950 shadow-sm" : "text-white/65 hover:bg-white/8 hover:text-white"}`}><span className="w-5 text-center text-base">{item.icon}</span>{item.label}</button>)}</nav>
-        <div className="border-t border-white/10 p-5"><div className="rounded-xl bg-white/7 p-4"><p className="text-xs font-semibold text-emerald-200">介面模板模式</p><p className="mt-1 text-xs leading-5 text-white/45">目前資料皆為前端測試資料</p></div></div>
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col overflow-hidden bg-[#173f35] text-white transition-all duration-200 lg:flex ${sidebarCollapsed ? "w-20" : "w-64"}`}>
+        <div className="border-b border-white/10 px-3 py-3">
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((current) => !current)}
+            className="flex w-full items-center justify-center rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-bold text-white/80 transition hover:bg-white/10 hover:text-white"
+            title={sidebarCollapsed ? "展開側邊欄" : "收合側邊欄"}
+          >
+            {sidebarCollapsed ? "☰" : "☰ 收合選單"}
+          </button>
+        </div>
+        <div className={`border-b border-white/10 ${sidebarCollapsed ? "px-3 py-4" : "px-6 py-6"}`}>
+          <div className={`flex items-center gap-3 ${sidebarCollapsed ? "justify-center" : ""}`}>
+            <span className="flex size-10 items-center justify-center rounded-xl bg-white/10 text-xl">葉</span>
+            {!sidebarCollapsed && (
+              <div>
+                <p className="font-semibold tracking-wide">品超製茶</p>
+                <p className="mt-0.5 text-[10px] uppercase tracking-[0.2em] text-white/45">Customer Data System</p>
+              </div>
+            )}
+          </div>
+        </div>
+        <nav className="flex-1 space-y-1 px-3 py-6">
+          {allowedNavigation.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setView(item.id)}
+              title={sidebarCollapsed ? item.label : undefined}
+              className={`flex w-full items-center gap-3 rounded-xl py-3 text-sm transition ${
+                sidebarCollapsed ? "justify-center px-0" : "px-4"
+              } ${
+                activeView === item.id
+                  ? "bg-white text-emerald-950 shadow-sm"
+                  : "text-white/65 hover:bg-white/8 hover:text-white"
+              }`}
+            >
+              <span className="w-5 text-center text-base">{item.icon}</span>
+              {!sidebarCollapsed && <span>{item.label}</span>}
+            </button>
+          ))}
+
+        </nav>
+        <div className={`border-t border-white/10 p-3 ${sidebarCollapsed ? "space-y-2" : "space-y-3"}`}>
+          {showAdminTools && (
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (sidebarCollapsed) setSidebarCollapsed(false);
+                  setAdminMenuOpen((current) => !current);
+                  setUserMenuOpen(false);
+                }}
+                title={sidebarCollapsed ? "系統管理" : undefined}
+                className={`flex w-full items-center gap-3 rounded-xl py-3 text-sm font-bold transition ${
+                  sidebarCollapsed ? "justify-center px-0" : "px-4"
+                } ${
+                  adminMenuOpen
+                    ? "bg-white text-emerald-950 shadow-sm"
+                    : "bg-white/7 text-white/85 hover:bg-white/12 hover:text-white"
+                }`}
+              >
+                <span className="w-5 text-center text-base">⚙</span>
+                {!sidebarCollapsed && <span>系統管理</span>}
+              </button>
+
+              {adminMenuOpen && !sidebarCollapsed && (
+                <div className="mt-2 rounded-2xl border border-white/10 bg-[#224f42] p-3 shadow-2xl">
+                  <div className="space-y-1">
+                    <Link href="/admin/users" className="block rounded-xl px-3 py-2 text-sm font-semibold text-white/80 transition hover:bg-white/10 hover:text-white">帳號管理</Link>
+                    <Link href="/admin/roles" className="block rounded-xl px-3 py-2 text-sm font-semibold text-white/80 transition hover:bg-white/10 hover:text-white">角色權限</Link>
+                    <Link href="/admin/settings" className="block rounded-xl px-3 py-2 text-sm font-semibold text-white/80 transition hover:bg-white/10 hover:text-white">系統選項</Link>
+                  </div>
+                  {rolePreviewOptions.length > 0 && onPreviewRoleChange && (
+                    <label className="mt-3 block border-t border-white/10 pt-3 text-[11px] font-black tracking-wide text-emerald-100">
+                      角色切換測試
+                      <select
+                        value={previewRole ?? ""}
+                        onChange={(event) => onPreviewRoleChange(event.target.value as RoleCode | "")}
+                        className="mt-1 block w-full rounded-xl border border-white/10 bg-white px-3 py-2 text-xs font-bold text-[#285b39] outline-none"
+                      >
+                        <option value="">使用原帳號角色</option>
+                        {rolePreviewOptions.map((previewOption) => <option key={previewOption.code} value={previewOption.code}>{previewOption.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                if (sidebarCollapsed) setSidebarCollapsed(false);
+                setUserMenuOpen((current) => !current);
+                setAdminMenuOpen(false);
+              }}
+              title={sidebarCollapsed ? `${displayName} · ${roleLabels[role]}` : undefined}
+              className={`flex w-full items-center gap-3 rounded-xl bg-white/7 py-3 text-left text-sm font-bold text-white/85 transition hover:bg-white/12 hover:text-white ${
+                sidebarCollapsed ? "justify-center px-0" : "px-4"
+              }`}
+            >
+              <span className="flex size-7 items-center justify-center rounded-full bg-white text-xs font-black text-emerald-950">
+                {displayName.slice(0, 1).toUpperCase()}
+              </span>
+              {!sidebarCollapsed && (
+                <span className="min-w-0">
+                  <span className="block truncate">{displayName}</span>
+                  <span className="block truncate text-[11px] font-medium text-white/50">{roleLabels[role]}</span>
+                </span>
+              )}
+            </button>
+
+            {userMenuOpen && !sidebarCollapsed && (
+              <div className="mt-2 rounded-2xl border border-white/10 bg-[#224f42] p-3 shadow-2xl">
+                <div className="rounded-xl bg-white/7 px-3 py-2">
+                  <p className="truncate text-sm font-bold text-white">{displayName}</p>
+                  <p className="mt-0.5 truncate text-xs text-white/55" title={email}>{email}</p>
+                  <p className="mt-2 inline-flex rounded-full bg-emerald-100 px-2 py-1 text-[11px] font-bold text-emerald-900">{roleLabels[role]}</p>
+                </div>
+                <form action={signOutAction} className="mt-2">
+                  <button type="submit" className="w-full rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold text-white/80 transition hover:bg-white/10 hover:text-white">登出</button>
+                </form>
+              </div>
+            )}
+          </div>
+        </div>
       </aside>
 
-      <div className="lg:pl-64">
+      <div className={`transition-all duration-200 ${sidebarCollapsed ? "lg:pl-20" : "lg:pl-64"}`}>
         <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-[#f5f7f4]/90 px-5 py-4 backdrop-blur md:px-8"><div className="mx-auto flex max-w-7xl items-center justify-between"><div><p className="text-xs font-medium text-emerald-700">PIN CHAU CDS · {roleLabels[role]}</p><h1 className="mt-1 text-xl font-semibold">{currentLabel}</h1></div><span className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${permissions.readOnly ? "border-amber-200 bg-amber-50 text-amber-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{permissions.readOnly ? "唯讀權限" : "可編輯"}</span></div><nav className="mt-4 flex gap-2 overflow-x-auto lg:hidden">{allowedNavigation.map((item) => <button key={item.id} type="button" onClick={() => setView(item.id)} className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium ${activeView === item.id ? "bg-emerald-800 text-white" : "bg-white text-slate-500"}`}>{item.label}</button>)}</nav></header>
         <main className="mx-auto max-w-7xl p-5 md:p-8">
           {activeView === "dashboard" && <DashboardView customers={customerRows} onSelect={openCustomer} />}
