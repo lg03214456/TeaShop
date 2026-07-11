@@ -1,5 +1,6 @@
 export type Customer = {
   id: number;
+  recordId?: string;
   name: string;
   region: string;
   address: string;

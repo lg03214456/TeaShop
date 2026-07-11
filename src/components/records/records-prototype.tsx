@@ -1,16 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { AssistantCompletionForm, type AssistantSupplement } from "@/components/records/assistant-completion-form";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { QuotationManagementView } from "@/components/records/quotation-management-view";
 import { SampleManagementView } from "@/components/records/sample-management-view";
+import { SampleInventoryView } from "@/components/records/sample-inventory-view";
+import { TaskManagementView } from "@/components/records/task-management-view";
 import { roleLabels, useAccessControl } from "@/features/auth/access-control";
+import type { SampleInventoryItem } from "@/features/inventory/types";
+import type { Quotation } from "@/features/quotes/types";
+import type { SampleRecord } from "@/features/samples/types";
+import { optionLabels } from "@/features/settings/helpers";
+import type { SystemOption } from "@/features/settings/types";
+import type { CustomerTask } from "@/features/tasks/types";
 import {
   customers,
   inventory,
-  quotes,
   tasks,
   type Customer,
 } from "@/features/records/mock-data";
+import type { CustomerRecord } from "@/features/records/types";
 
 type View = "dashboard" | "customers" | "samples" | "inventory" | "quotes" | "tasks";
 
@@ -45,7 +54,7 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-function DashboardView({ onSelect }: { onSelect: (customer: Customer) => void }) {
+function DashboardView({ customers, onSelect }: { customers: Customer[]; onSelect: (customer: Customer) => void }) {
   const now = new Date();
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const newThisMonth = customers.filter((item) => item.createdAt.startsWith(currentMonth));
@@ -115,7 +124,7 @@ function DashboardView({ onSelect }: { onSelect: (customer: Customer) => void })
                 <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                   <div
                     className="h-full rounded-full bg-emerald-500"
-                    style={{ width: `${Math.max((count / customers.length) * 100, 4)}%` }}
+                    style={{ width: `${customers.length ? Math.max((count / customers.length) * 100, 4) : 0}%` }}
                   />
                 </div>
               </div>
@@ -135,7 +144,7 @@ function DistributionCard({ title, items, tone }: { title: string; items: Array<
   return <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="font-semibold text-slate-900">{title}</h2><div className="mt-5 space-y-4">{items.map((item) => <div key={item.label}><div className="mb-1.5 flex justify-between text-sm"><span className="text-slate-600">{item.label}</span><span className="font-medium text-slate-900">{item.count}</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.max((item.count / total) * 100, 4)}%` }} /></div></div>)}</div></section>;
 }
 
-function CustomersView({ onSelect }: { onSelect: (customer: Customer) => void }) {
+function CustomersView({ customers, onSelect }: { customers: Customer[]; onSelect: (customer: Customer) => void }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [region, setRegion] = useState("");
@@ -147,7 +156,7 @@ function CustomersView({ onSelect }: { onSelect: (customer: Customer) => void })
         .some((value) => value.toLowerCase().includes(normalized));
       return matchesQuery && (!status || customer.status === status) && (!region || customer.region === region) && (!sample || customer.samples.includes(sample));
     });
-  }, [query, region, sample, status]);
+  }, [customers, query, region, sample, status]);
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -211,18 +220,18 @@ function CustomersView({ onSelect }: { onSelect: (customer: Customer) => void })
   );
 }
 
-function CustomerDetail({ customer, onClose }: { customer: Customer; onClose: () => void }) {
+function CustomerDetail({ customer, onClose, previewRole }: { customer: Customer; onClose: () => void; previewRole?: string }) {
   const { permissions } = useAccessControl();
-  const [isCompleting, setIsCompleting] = useState(false);
-  const [customerType, setCustomerType] = useState(customer.type);
-  const [supplement, setSupplement] = useState<AssistantSupplement | null>(null);
   const fields = [
-    ["區域", customer.region], ["地址", supplement?.address || customer.address], ["聯絡人", customer.contact],
-    ["電話", customer.phone], ["Email", supplement?.email || customer.email || "—"], ["官網／社群", supplement?.website || customer.website || "—"],
-    ["客戶類型", customerType],
+    ["區域", customer.region], ["地址", customer.address], ["聯絡人", customer.contact],
+    ["電話", customer.phone], ["Email", customer.email || "—"], ["官網／社群", customer.website || "—"],
+    ["客戶類型", customer.type],
     ["客戶來源", customer.source], ["負責業務", customer.sales], ["月用量", customer.monthly],
     ["下次追蹤", customer.nextFollow || "—"],
   ];
+  const editHref = customer.recordId
+    ? `/customers/${customer.recordId}${previewRole ? `?previewRole=${previewRole}` : ""}`
+    : undefined;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/35 backdrop-blur-sm" onClick={onClose}>
@@ -234,11 +243,11 @@ function CustomerDetail({ customer, onClose }: { customer: Customer; onClose: ()
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-sm font-medium text-emerald-700">廠家詳情 · 測試資料</p>
-            <div className="mt-2 flex flex-wrap items-center gap-3"><h2 className="text-3xl font-semibold text-slate-950">{customer.name}</h2><span className="rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-800">{customerType}</span></div>
+            <div className="mt-2 flex flex-wrap items-center gap-3"><h2 className="text-3xl font-semibold text-slate-950">{customer.name}</h2><span className="rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-800">{customer.type}</span></div>
           </div>
-          <div className="flex items-center gap-2"><StatusBadge status={customer.status} />{permissions.editRecords && <button type="button" onClick={() => setIsCompleting((current) => !current)} className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm">{isCompleting ? "返回詳情" : "助理補資料"}</button>}{permissions.deleteRecords && <button type="button" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">刪除</button>}</div>
+          <div className="flex items-center gap-2"><StatusBadge status={customer.status} />{permissions.deleteRecords && <button type="button" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">刪除</button>}</div>
         </div>
-        {isCompleting ? <div className="mt-8"><AssistantCompletionForm customer={customer} onCancel={() => setIsCompleting(false)} onSaved={(data) => { setSupplement(data); setCustomerType(data.customerType); setIsCompleting(false); }} /></div> : <>
+        {editHref && permissions.editRecords && <Link href={editHref} className="mt-5 inline-flex rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm">編輯廠家資料</Link>}
         <div className="mt-8 grid gap-3 sm:grid-cols-2">
           {fields.map(([label, value]) => (
             <div key={label} className="rounded-xl border border-slate-200 bg-white p-4">
@@ -250,16 +259,12 @@ function CustomerDetail({ customer, onClose }: { customer: Customer; onClose: ()
         <div className="mt-6 grid gap-4 sm:grid-cols-2">
           <DetailCard title="樣品需求" values={customer.samples} />
           <DetailCard title="競爭品牌" values={customer.competitors} />
-          {supplement && <DetailCard title="目前使用茶商" values={supplement.suppliers} />}
-          {supplement && <DetailCard title="目前使用茶款" values={supplement.teas} />}
         </div>
-        {supplement && <div className="mt-6 grid gap-4 sm:grid-cols-2"><TextCard title="月用量" text={supplement.monthly} /><TextCard title="OEM" text={supplement.oem ? `YES · ${supplement.oemFactory}` : "NO"} /><TextCard title="配送" text={supplement.delivery ? `YES · 約 ${supplement.vehicleCount} 台車` : "NO"} /><TextCard title="連鎖" text={supplement.chain ? `YES · ${supplement.branchCount} 家 · ${supplement.chainRegions} · ${supplement.chainMode}` : "NO"} /></div>}
         <div className="mt-6 space-y-4">
           <TextCard title="客戶痛點" text={customer.pain} />
           <TextCard title="開發策略" text={customer.strategy} />
           <TextCard title="備註" text={customer.note} />
         </div>
-        </>}
       </aside>
     </div>
   );
@@ -280,6 +285,8 @@ function TextCard({ title, text }: { title: string; text: string }) {
   return <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-semibold text-slate-800">{title}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{text || "尚未填寫"}</p></div>;
 }
 
+// Legacy mock inventory template kept temporarily while the real inventory module is being connected.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function InventoryView() {
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -296,30 +303,94 @@ function InventoryView() {
   );
 }
 
-function QuotesView() {
-  return <div className="grid gap-4 xl:grid-cols-2">{quotes.map((quote) => {
-    const customer = customers.find((item) => item.id === quote.customerId);
-    const total = quote.items.reduce((sum, item) => sum + item.qty * item.price, 0);
-    return <article key={quote.id} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-semibold tracking-wider text-emerald-700">報價單編號 · {quote.number}</p><h2 className="mt-2 font-semibold text-slate-900">{customer?.name}</h2><p className="mt-1 text-sm text-slate-400">報價日期：{quote.date}</p><p className="mt-1 text-xs text-slate-400">附件：{quote.attachment || "尚未上傳"}</p></div><StatusBadge status={quote.status} /></div><div className="mt-5 divide-y divide-slate-100 rounded-xl bg-slate-50 px-4">{quote.items.map((item) => { const subtotal = item.qty * item.price; return <div key={item.name} className="grid grid-cols-[44px_1fr_auto] items-center gap-3 py-3 text-sm"><div className="flex size-11 items-center justify-center rounded-lg bg-emerald-100 text-xs font-bold text-emerald-700">圖片</div><div><p className="font-medium text-slate-700">{item.name}</p><p className="mt-1 text-xs text-slate-400">{item.spec} · {item.unit} · {item.qty} × ${item.price.toLocaleString()}</p></div><div className="text-right"><p className="text-xs text-slate-400">小計</p><p className="font-semibold text-slate-800">${subtotal.toLocaleString()}</p></div></div>; })}</div><div className="mt-4 flex justify-between text-sm"><span className="text-slate-500">合計</span><strong className="text-lg text-slate-900">${total.toLocaleString()}</strong></div></article>;
-  })}</div>;
-}
-
+// Legacy mock task template kept for reference while the real task module is connected.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function TasksView() {
   const [isAdding, setIsAdding] = useState(false);
   const examples = ["寄樣品", "回覆報價", "安排拜訪", "追蹤試喝回饋", "補齊客戶資料"];
   return <section className="rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 p-5"><div><h2 className="font-semibold text-slate-900">任務管理</h2><p className="mt-1 text-sm text-slate-500">每位客戶可建立執行與截止日期明確的任務。</p></div><button type="button" onClick={() => setIsAdding((current) => !current)} className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white">＋ 新增任務</button></div>{isAdding && <div className="grid gap-3 border-b border-slate-100 bg-emerald-50/40 p-5 sm:grid-cols-2"><select className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">{customers.map((customer) => <option key={customer.id}>{customer.name}</option>)}</select><select className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">{examples.map((example) => <option key={example}>{example}</option>)}</select><label className="text-xs text-slate-500">執行日期<input type="date" className="mt-1 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm" /></label><label className="text-xs text-slate-500">截止日期<input type="date" className="mt-1 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm" /></label><select className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"><option>待處理</option><option>進行中</option><option>已完成</option><option>延後</option></select><input placeholder="備註" className="rounded-xl border border-slate-200 px-4 py-3 text-sm" /><div className="grid grid-cols-2 gap-2 sm:col-span-2"><button type="button" onClick={() => setIsAdding(false)} className="rounded-xl border border-slate-200 bg-white py-3">取消</button><button type="button" onClick={() => setIsAdding(false)} className="rounded-xl bg-emerald-700 py-3 text-white">儲存畫面</button></div></div>}<div className="divide-y divide-slate-100">{tasks.map((task) => { const customer = customers.find((item) => item.id === task.customerId); const complete = task.status === "已完成"; return <article key={task.id} className="flex gap-4 p-5"><span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border text-xs ${complete ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300 text-transparent"}`}>✓</span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className={`font-medium ${complete ? "text-slate-400 line-through" : "text-slate-900"}`}>{task.title}</h3><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{task.status}</span></div><p className="mt-1 text-sm text-slate-500">{customer?.name} · 執行 {task.start} · 截止 {task.due}</p>{task.note && <p className="mt-2 text-sm text-slate-400">備註：{task.note}</p>}</div></article>; })}</div></section>;
 }
 
-export function RecordsPrototype() {
+function InventoryManagerView({
+  items,
+  canManage,
+  onItemsChange,
+}: {
+  items: SampleInventoryItem[];
+  canManage: boolean;
+  onItemsChange: (items: SampleInventoryItem[]) => void;
+}) {
+  return <SampleInventoryView initialItems={items} canManage={canManage} onItemsChange={onItemsChange} />;
+}
+
+export function RecordsPrototype({
+  customerRecords,
+  inventoryItems,
+  sampleRecords,
+  quotations,
+  customerTasks,
+  systemOptions,
+  onInventoryItemsChange,
+  onSampleRecordsChange,
+  onQuotationsChange,
+  onTasksChange,
+  previewRole,
+}: {
+  customerRecords: CustomerRecord[];
+  inventoryItems: SampleInventoryItem[];
+  sampleRecords: SampleRecord[];
+  quotations: Quotation[];
+  customerTasks: CustomerTask[];
+  systemOptions: SystemOption[];
+  onInventoryItemsChange: (items: SampleInventoryItem[]) => void;
+  onSampleRecordsChange: (records: SampleRecord[]) => void;
+  onQuotationsChange: (quotations: Quotation[]) => void;
+  onTasksChange: (tasks: CustomerTask[]) => void;
+  previewRole?: string;
+}) {
   const { role, permissions } = useAccessControl();
   const [view, setView] = useState<View>("dashboard");
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const allowedNavigation = navigation.filter((item) => item.id !== "dashboard" || permissions.viewDashboard);
-  const currentLabel = navigation.find((item) => item.id === view)?.label;
-
-  useEffect(() => {
-    if (view === "dashboard" && !permissions.viewDashboard) setView("customers");
-  }, [permissions.viewDashboard, view]);
+  const customerRows = useMemo<Customer[]>(() => customerRecords.map((record, index) => ({
+    id: index + 1,
+    recordId: record.id,
+    name: record.name,
+    region: record.region,
+    address: record.address ?? "",
+    contact: record.contactName,
+    phone: record.phone,
+    email: record.email ?? "",
+    website: record.website ?? "",
+    type: record.customerType ?? "未分類",
+    source: record.customerSource ?? "快速建檔",
+    sales: record.assignedSales ?? "未指派",
+    status: record.developmentStatus,
+    grade: record.customerGrade,
+    nextFollow: record.nextFollowUpDate ?? "",
+    createdAt: record.createdAt.slice(0, 10),
+    closedAt: record.developmentStatus === "已成交" ? record.updatedAt.slice(0, 10) : undefined,
+    monthly: record.monthlyUsage ?? "尚未確認",
+    samples: record.sampleRequests,
+    competitors: record.teaSuppliers,
+    pain: record.customerPainPoints ?? "",
+    strategy: record.longTermStrategy ?? "",
+    note: record.notes ?? "",
+  })), [customerRecords]);
+  const allowedNavigation = useMemo(() => navigation.filter((item) => {
+    if (item.id === "dashboard") return permissions.viewDashboard;
+    if (item.id === "customers") return permissions.viewRecords;
+    if (item.id === "samples") return permissions.viewSamples;
+    if (item.id === "inventory") return permissions.viewInventory;
+    if (item.id === "quotes") return permissions.viewQuotes;
+    if (item.id === "tasks") return permissions.viewTasks;
+    return false;
+  }), [permissions]);
+  const activeView = allowedNavigation.some((item) => item.id === view)
+    ? view
+    : allowedNavigation[0]?.id;
+  const currentLabel = navigation.find((item) => item.id === activeView)?.label;
+  const taskTypes = optionLabels(systemOptions, "task_type", ["寄樣品", "回覆報價", "安排拜訪", "追蹤試喝回饋", "補齊客戶資料"]);
+  const taskStatuses = optionLabels(systemOptions, "task_status", ["待處理", "進行中", "已完成", "延後"]);
 
   const openCustomer = (customer: Customer) => {
     setSelectedCustomer(customer);
@@ -329,22 +400,22 @@ export function RecordsPrototype() {
     <div className="min-h-screen bg-[#f5f7f4] text-slate-900">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-[#173f35] text-white lg:flex">
         <div className="border-b border-white/10 px-6 py-6"><div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-white/10 text-xl">葉</span><div><p className="font-semibold tracking-wide">品超製茶</p><p className="mt-0.5 text-[10px] uppercase tracking-[0.2em] text-white/45">Customer Data System</p></div></div></div>
-        <nav className="flex-1 space-y-1 px-3 py-6">{allowedNavigation.map((item) => <button key={item.id} type="button" onClick={() => setView(item.id)} className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm transition ${view === item.id ? "bg-white text-emerald-950 shadow-sm" : "text-white/65 hover:bg-white/8 hover:text-white"}`}><span className="w-5 text-center text-base">{item.icon}</span>{item.label}</button>)}</nav>
+        <nav className="flex-1 space-y-1 px-3 py-6">{allowedNavigation.map((item) => <button key={item.id} type="button" onClick={() => setView(item.id)} className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm transition ${activeView === item.id ? "bg-white text-emerald-950 shadow-sm" : "text-white/65 hover:bg-white/8 hover:text-white"}`}><span className="w-5 text-center text-base">{item.icon}</span>{item.label}</button>)}</nav>
         <div className="border-t border-white/10 p-5"><div className="rounded-xl bg-white/7 p-4"><p className="text-xs font-semibold text-emerald-200">介面模板模式</p><p className="mt-1 text-xs leading-5 text-white/45">目前資料皆為前端測試資料</p></div></div>
       </aside>
 
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-[#f5f7f4]/90 px-5 py-4 backdrop-blur md:px-8"><div className="mx-auto flex max-w-7xl items-center justify-between"><div><p className="text-xs font-medium text-emerald-700">PIN CHAU CDS · {roleLabels[role]}</p><h1 className="mt-1 text-xl font-semibold">{currentLabel}</h1></div><span className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${permissions.readOnly ? "border-amber-200 bg-amber-50 text-amber-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{permissions.readOnly ? "唯讀權限" : "可編輯"}</span></div><nav className="mt-4 flex gap-2 overflow-x-auto lg:hidden">{allowedNavigation.map((item) => <button key={item.id} type="button" onClick={() => setView(item.id)} className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium ${view === item.id ? "bg-emerald-800 text-white" : "bg-white text-slate-500"}`}>{item.label}</button>)}</nav></header>
+        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-[#f5f7f4]/90 px-5 py-4 backdrop-blur md:px-8"><div className="mx-auto flex max-w-7xl items-center justify-between"><div><p className="text-xs font-medium text-emerald-700">PIN CHAU CDS · {roleLabels[role]}</p><h1 className="mt-1 text-xl font-semibold">{currentLabel}</h1></div><span className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${permissions.readOnly ? "border-amber-200 bg-amber-50 text-amber-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{permissions.readOnly ? "唯讀權限" : "可編輯"}</span></div><nav className="mt-4 flex gap-2 overflow-x-auto lg:hidden">{allowedNavigation.map((item) => <button key={item.id} type="button" onClick={() => setView(item.id)} className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium ${activeView === item.id ? "bg-emerald-800 text-white" : "bg-white text-slate-500"}`}>{item.label}</button>)}</nav></header>
         <main className="mx-auto max-w-7xl p-5 md:p-8">
-          {view === "dashboard" && <DashboardView onSelect={openCustomer} />}
-          {view === "customers" && <CustomersView onSelect={openCustomer} />}
-          {view === "samples" && <SampleManagementView />}
-          {view === "inventory" && <InventoryView />}
-          {view === "quotes" && <QuotesView />}
-          {view === "tasks" && <TasksView />}
+          {activeView === "dashboard" && <DashboardView customers={customerRows} onSelect={openCustomer} />}
+          {activeView === "customers" && <CustomersView customers={customerRows} onSelect={openCustomer} />}
+          {activeView === "samples" && <SampleManagementView customers={customerRecords} inventoryItems={inventoryItems} initialRecords={sampleRecords} canManage={permissions.updateSamples} onRecordsChange={onSampleRecordsChange} />}
+          {activeView === "inventory" && <InventoryManagerView items={inventoryItems} canManage={permissions.manageInventory} onItemsChange={onInventoryItemsChange} />}
+          {activeView === "quotes" && <QuotationManagementView customers={customerRecords} initialQuotations={quotations} canManage={permissions.updateQuotes} onQuotationsChange={onQuotationsChange} />}
+          {activeView === "tasks" && <TaskManagementView customers={customerRecords} initialTasks={customerTasks} taskTypes={taskTypes} taskStatuses={taskStatuses} canManage={permissions.manageTasks} onTasksChange={onTasksChange} />}
         </main>
       </div>
-      {selectedCustomer && <CustomerDetail customer={selectedCustomer} onClose={() => setSelectedCustomer(null)} />}
+      {selectedCustomer && <CustomerDetail customer={selectedCustomer} onClose={() => setSelectedCustomer(null)} previewRole={previewRole} />}
     </div>
   );
 }

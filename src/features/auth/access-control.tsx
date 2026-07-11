@@ -1,55 +1,83 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
+import type { PermissionCode, RoleCode } from "@/features/auth/types";
 
-export type UserRole = "admin" | "sales" | "assistant" | "owner";
+export type UserRole = RoleCode;
 
 export type Permissions = {
+  viewRecords: boolean;
   createRecords: boolean;
   editRecords: boolean;
   deleteRecords: boolean;
-  uploadAttachments: boolean;
+  viewSamples: boolean;
   updateSamples: boolean;
+  viewInventory: boolean;
+  manageInventory: boolean;
+  viewQuotes: boolean;
   updateQuotes: boolean;
+  viewTasks: boolean;
   manageTasks: boolean;
+  uploadAttachments: boolean;
+  deleteAttachments: boolean;
   viewDashboard: boolean;
+  exportData: boolean;
+  manageUsers: boolean;
+  manageRoles: boolean;
   readOnly: boolean;
 };
 
 export const roleLabels: Record<UserRole, string> = {
+  super_admin: "Super Admin",
   admin: "管理者",
-  sales: "專案經理／業務",
+  project_manager: "專案經理",
+  sales: "業務",
   assistant: "助理",
-  owner: "主管／老闆（唯讀）",
+  owner: "主管／老闆",
 };
 
-const rolePermissions: Record<UserRole, Permissions> = {
-  admin: { createRecords: true, editRecords: true, deleteRecords: true, uploadAttachments: true, updateSamples: true, updateQuotes: true, manageTasks: true, viewDashboard: true, readOnly: false },
-  sales: { createRecords: true, editRecords: true, deleteRecords: false, uploadAttachments: true, updateSamples: true, updateQuotes: true, manageTasks: true, viewDashboard: false, readOnly: false },
-  assistant: { createRecords: true, editRecords: true, deleteRecords: false, uploadAttachments: true, updateSamples: true, updateQuotes: true, manageTasks: false, viewDashboard: false, readOnly: false },
-  owner: { createRecords: false, editRecords: false, deleteRecords: false, uploadAttachments: false, updateSamples: false, updateQuotes: false, manageTasks: false, viewDashboard: true, readOnly: true },
-};
+function buildPermissions(codes: PermissionCode[]): Permissions {
+  const granted = new Set(codes);
+  const can = (code: PermissionCode) => granted.has(code);
+  const mutableCodes: PermissionCode[] = [
+    "records.create", "records.edit", "records.edit.basic", "records.edit.progress",
+    "records.edit.business", "records.edit.strategy", "records.delete", "samples.manage",
+    "inventory.manage", "quotes.manage", "tasks.manage", "settings.manage",
+    "attachments.upload", "attachments.delete", "users.manage", "roles.manage",
+  ];
 
-type AccessControlValue = {
-  role: UserRole;
-  setRole: (role: UserRole) => void;
-  permissions: Permissions;
-};
+  return {
+    viewRecords: can("records.view"),
+    createRecords: can("records.create"),
+    editRecords: can("records.edit"),
+    deleteRecords: can("records.delete"),
+    viewSamples: can("samples.view"),
+    updateSamples: can("samples.manage"),
+    viewInventory: can("inventory.view"),
+    manageInventory: can("inventory.manage"),
+    viewQuotes: can("quotes.view"),
+    updateQuotes: can("quotes.manage"),
+    viewTasks: can("tasks.view"),
+    manageTasks: can("tasks.manage"),
+    uploadAttachments: can("attachments.upload"),
+    deleteAttachments: can("attachments.delete"),
+    viewDashboard: can("dashboard.view"),
+    exportData: can("exports.execute"),
+    manageUsers: can("users.manage"),
+    manageRoles: can("roles.manage"),
+    readOnly: !mutableCodes.some((code) => can(code)),
+  };
+}
 
+type AccessControlValue = { role: UserRole; permissions: Permissions };
 const AccessControlContext = createContext<AccessControlValue | null>(null);
 
-export function AccessControlProvider({ children }: { children: ReactNode }) {
-  const [role, setRole] = useState<UserRole>("admin");
-  return <AccessControlContext.Provider value={{ role, setRole, permissions: rolePermissions[role] }}>{children}</AccessControlContext.Provider>;
+export function AccessControlProvider({ initialRole, permissionCodes, children }: { initialRole: UserRole; permissionCodes: PermissionCode[]; children: ReactNode }) {
+  return <AccessControlContext.Provider value={{ role: initialRole, permissions: buildPermissions(permissionCodes) }}>{children}</AccessControlContext.Provider>;
 }
 
 export function useAccessControl() {
   const value = useContext(AccessControlContext);
   if (!value) throw new Error("useAccessControl must be used within AccessControlProvider");
   return value;
-}
-
-export function RoleSelector() {
-  const { role, setRole, permissions } = useAccessControl();
-  return <div className="fixed right-3 top-14 z-[80] flex items-center gap-2 rounded-full border border-[#cbb88b] bg-[#fffdf8]/95 p-1.5 pl-3 shadow-lg backdrop-blur md:top-3"><span className={`size-2 rounded-full ${permissions.readOnly ? "bg-amber-500" : "bg-emerald-600"}`} /><select aria-label="預覽使用者角色" value={role} onChange={(event) => setRole(event.target.value as UserRole)} className="max-w-36 border-0 bg-transparent pr-2 text-xs font-semibold text-[#514b40] outline-none">{Object.entries(roleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>;
 }
