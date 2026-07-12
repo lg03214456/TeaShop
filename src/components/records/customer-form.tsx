@@ -1,12 +1,14 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useState, type ReactNode } from "react";
 import { saveCustomerAction, type CustomerFormState } from "@/features/records/actions";
 import type { PermissionCode } from "@/features/auth/types";
 import { canEditAnyRecordGroup, getRecordEditCapabilities } from "@/features/records/permissions";
 import { developmentStatuses, type CustomerRecord } from "@/features/records/types";
 
 const initialState: CustomerFormState = { status: "idle", message: "" };
+type CustomerFormSection = "detail" | "business" | "strategy";
 
 const regions = [
   "台北", "新北", "桃園", "新竹", "苗栗", "台中", "彰化", "南投", "雲林",
@@ -195,12 +197,17 @@ export function CustomerForm({
   customer,
   permissionCodes = [],
   readOnly = false,
+  returnTo,
+  initialSection,
 }: {
   mode: "quick" | "admin";
   customer?: CustomerRecord;
   permissionCodes?: PermissionCode[];
   readOnly?: boolean;
+  returnTo?: string;
+  initialSection?: CustomerFormSection;
 }) {
+  const router = useRouter();
   const [state, formAction, pending] = useActionState(saveCustomerAction, initialState);
   const [sampleRequests, setSampleRequests] = useState(customer?.sampleRequests ?? []);
   const [sampleOptions, setSampleOptions] = useState<Record<string, string[]>>(createSampleOptionState);
@@ -211,10 +218,16 @@ export function CustomerForm({
   const [hasOem, setHasOem] = useState(customer?.hasOem ?? false);
   const [hasDelivery, setHasDelivery] = useState(customer?.hasDelivery ?? false);
   const [isChain, setIsChain] = useState(customer?.isChain ?? false);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const editCapabilities = getRecordEditCapabilities(permissionCodes, { isCreate: !customer, readOnly });
   const canSubmit = canEditAnyRecordGroup(editCapabilities);
   const groupedSampleOptions = Object.values(sampleOptions).flat();
   const customOnlySamples = sampleRequests.filter((item) => !groupedSampleOptions.some((option) => option === item));
+  const cancelTarget = returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/?mode=admin";
+  const cancelLabel = "取消";
+  const submitLabel = pending ? "保存中…" : "保存";
+  const cancelDialogTitle = customer ? "確定取消編輯？" : "確定取消建立？";
+  const cancelDialogDescription = customer ? "尚未儲存的變更將不會保留，系統會回到廠家詳細資訊頁。" : "尚未儲存的資料將不會保留。";
   const toggleSampleRequest = (item: string) => {
     setSampleRequests((current) => current.includes(item) ? current.filter((value) => value !== item) : [...current, item]);
   };
@@ -230,6 +243,26 @@ export function CustomerForm({
     setCustomSamplesByGroup((current) => ({ ...current, [groupLabel]: "" }));
   };
 
+  useEffect(() => {
+    if (!initialSection) return;
+
+    let timeoutId: number | undefined;
+    const frameId = window.requestAnimationFrame(() => {
+      timeoutId = window.setTimeout(() => {
+        const target = document.getElementById(initialSection);
+        if (!(target instanceof HTMLDetailsElement)) return;
+
+        target.open = true;
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 120);
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      if (timeoutId) window.clearTimeout(timeoutId);
+    };
+  }, [initialSection]);
+
   return (
     <form action={formAction} className="space-y-5">
       {customer && (
@@ -238,6 +271,7 @@ export function CustomerForm({
           <input type="hidden" name="version" value={customer.version} />
         </>
       )}
+      {returnTo && <input type="hidden" name="returnTo" value={returnTo} />}
 
       <fieldset disabled={pending} className="space-y-5 disabled:opacity-75">
         {customer && (
@@ -247,11 +281,12 @@ export function CustomerForm({
               <h2 className="mt-1 text-xl font-black text-[#244c32]">建單資訊</h2>
               <p className="mt-1 text-sm text-[#7d7465]">以下為系統紀錄欄位，只顯示不手動修改；其他客戶資料可在下方調整。</p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <ReadOnlyInfo label="單據編號" value={customer.recordNo} />
               <ReadOnlyInfo label="建立時間" value={formatDateTime(customer.createdAt)} />
               <ReadOnlyInfo label="最後更新" value={formatDateTime(customer.updatedAt)} />
               <ReadOnlyInfo label="資料版本" value={customer.version} />
+              <ReadOnlyInfo label="最後保存者" value={customer.updatedByName ?? customer.updatedBy} />
             </div>
           </section>
         )}
@@ -372,7 +407,7 @@ export function CustomerForm({
           </div>
         </section>
 
-        <details open={mode === "admin"} className="group rounded-3xl border border-[#d3c29d] bg-[#fffdf8] shadow-sm">
+        <details id="detail" open={mode === "admin"} className="scroll-mt-6 group rounded-3xl border border-[#d3c29d] bg-[#fffdf8] shadow-sm">
           <summary className="cursor-pointer list-none px-5 py-5 font-black text-[#244c32] sm:px-6">
             後台詳細資料 <span className="ml-2 text-xs font-medium text-[#8a806f]">地址、來源、負責人與客戶類型</span>
             <span className={`ml-2 rounded-full border px-2 py-0.5 text-xs font-bold ${editStateClass(editCapabilities.basic)}`}>
@@ -404,7 +439,7 @@ export function CustomerForm({
           </div>
         </details>
 
-        <details open={mode === "admin"} className="group rounded-3xl border border-[#d3c29d] bg-[#fffdf8] shadow-sm">
+        <details id="business" open={mode === "admin"} className="scroll-mt-6 group rounded-3xl border border-[#d3c29d] bg-[#fffdf8] shadow-sm">
           <summary className="cursor-pointer list-none px-5 py-5 font-black text-[#244c32] sm:px-6">
             開發與商業價值 <span className="ml-2 text-xs font-medium text-[#8a806f]">狀態、競品、用量、OEM、配送與連鎖資訊</span>
             <span className="float-right group-open:rotate-180">⌄</span>
@@ -513,7 +548,7 @@ export function CustomerForm({
           </div>
         </details>
 
-        <details open={mode === "admin"} className="group rounded-3xl border border-[#d3c29d] bg-[#fffdf8] shadow-sm">
+        <details id="strategy" open={mode === "admin"} className="scroll-mt-6 group rounded-3xl border border-[#d3c29d] bg-[#fffdf8] shadow-sm">
           <summary className="cursor-pointer list-none px-5 py-5 font-black text-[#244c32] sm:px-6">
             策略思考 <span className="ml-2 text-xs font-medium text-[#8a806f]">顧客痛點與長期策略</span>
             <span className={`ml-2 rounded-full border px-2 py-0.5 text-xs font-bold ${editStateClass(editCapabilities.strategy)}`}>
@@ -532,18 +567,57 @@ export function CustomerForm({
         </details>
 
         {canSubmit && (
-          <button
-            type="submit"
-            disabled={pending || sampleRequests.length === 0}
-            className="w-full rounded-2xl bg-[#285b39] py-4 font-black text-white shadow-lg shadow-[#285b39]/20 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            {pending ? "儲存中…" : customer ? "儲存廠家資料" : "建立廠家單據"}
-          </button>
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setCancelDialogOpen(true)}
+              className="rounded-2xl border border-[#cbb88b] bg-[#fffdf8] py-4 font-black text-[#6f6047] transition hover:bg-[#f7efdf] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {cancelLabel}
+            </button>
+            <button
+              type="submit"
+              disabled={pending || sampleRequests.length === 0}
+              className="rounded-2xl bg-[#285b39] py-4 font-black text-white shadow-lg shadow-[#285b39]/20 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {submitLabel}
+            </button>
+          </div>
         )}
       </fieldset>
 
       {!canSubmit && <p className="rounded-xl bg-[#f1e8d6] px-4 py-3 text-center text-sm font-bold text-[#765f39]">目前帳號為唯讀權限，不能修改資料。</p>}
       {state.message && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{state.message}</p>}
+      {cancelDialogOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#173f35]/45 px-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cancel-edit-title">
+          <div className="w-full max-w-sm rounded-3xl border border-[#cbb88b] bg-[#fffdf8] p-5 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-[#f1e8d6] text-lg">!</span>
+              <div>
+                <h2 id="cancel-edit-title" className="text-lg font-black text-[#173f35]">{cancelDialogTitle}</h2>
+                <p className="mt-2 text-sm leading-6 text-[#756d5f]">{cancelDialogDescription}</p>
+              </div>
+            </div>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setCancelDialogOpen(false)}
+                className="rounded-2xl border border-[#cbb88b] bg-white py-3 text-sm font-black text-[#6f6047] transition hover:bg-[#f7efdf]"
+              >
+                繼續編輯
+              </button>
+              <button
+                type="button"
+                onClick={() => router.push(cancelTarget)}
+                className="rounded-2xl bg-[#285b39] py-3 text-sm font-black text-white shadow-lg shadow-[#285b39]/20 transition hover:bg-[#1f4d2d]"
+              >
+                確定取消
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

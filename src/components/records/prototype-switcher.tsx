@@ -27,6 +27,7 @@ export function PrototypeSwitcher({
   rolePreviewOptions = [],
   initialPreviewRole,
   initialMode = "quick",
+  initialCustomerId,
 }: {
   auth: AuthContext;
   customers: CustomerRecord[];
@@ -38,6 +39,7 @@ export function PrototypeSwitcher({
   rolePreviewOptions?: RolePreviewOption[];
   initialPreviewRole?: RoleCode;
   initialMode?: Mode;
+  initialCustomerId?: string;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -83,8 +85,10 @@ export function PrototypeSwitcher({
             <QuickEntryPrototype
               initialCustomers={customerRecords}
               inventoryItems={inventoryItems}
+              quotations={quotations}
               onCustomerCreated={(customer) => setCustomerRecords((current) => [customer, ...current.filter((item) => item.id !== customer.id)])}
               previewRole={preview?.code}
+              initialCustomerId={initialCustomerId}
             />
           </div>
         ) : (
@@ -101,6 +105,7 @@ export function PrototypeSwitcher({
             onPreviewRoleChange={updatePreviewRole}
             displayName={auth.displayName}
             email={auth.email}
+            onCustomerRecordsChange={setCustomerRecords}
             onInventoryItemsChange={setInventoryItems}
             onSampleRecordsChange={setSampleRecords}
             onQuotationsChange={setQuotations}

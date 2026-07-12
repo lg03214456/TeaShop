@@ -41,6 +41,19 @@ function buildValidationMessage(fieldErrors: Record<string, string[]>, fallback 
   return `請補齊或修正：${labels.join("、")}`;
 }
 
+function safeInternalPath(value: FormDataEntryValue | null) {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return null;
+
+  try {
+    const url = new URL(value, "https://record-system.local");
+    if (url.origin !== "https://record-system.local") return null;
+    url.searchParams.set("saved", "1");
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 function formDataToCustomerInput(formData: FormData) {
   const hasOem = formData.getAll("hasOem").at(-1) === "true";
   const hasDelivery = formData.getAll("hasDelivery").at(-1) === "true";
@@ -129,5 +142,5 @@ export async function saveCustomerAction(
 
   revalidatePath("/");
   revalidatePath(`/customers/${customerId}`);
-  redirect(`/customers/${customerId}?saved=1`);
+  redirect(safeInternalPath(formData.get("returnTo")) ?? `/customers/${customerId}?saved=1`);
 }

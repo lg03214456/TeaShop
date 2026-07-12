@@ -1,4 +1,5 @@
 import { requirePermission } from "@/features/auth/service";
+import type { AuthContext } from "@/features/auth/types";
 import { findCustomerById, findCustomers, insertCustomer, updateCustomer } from "@/features/records/repository";
 import { getRecordEditCapabilities, recordEditGroupLabels, type RecordEditGroup } from "@/features/records/permissions";
 import type { CustomerInput } from "@/features/records/schema";
@@ -9,8 +10,18 @@ export async function listCustomers() {
   return findCustomers();
 }
 
+export async function listCustomersForAuth(auth: AuthContext) {
+  if (!auth.permissions.includes("records.view")) throw new Error("FORBIDDEN");
+  return findCustomers();
+}
+
 export async function getCustomer(id: string) {
   await requirePermission("records.view");
+  return findCustomerById(id);
+}
+
+export async function getCustomerForAuth(auth: AuthContext, id: string) {
+  if (!auth.permissions.includes("records.view")) throw new Error("FORBIDDEN");
   return findCustomerById(id);
 }
 

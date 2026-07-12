@@ -3,8 +3,12 @@ import type { CustomerInput } from "@/features/records/schema";
 import type { CustomerRecord } from "@/features/records/types";
 
 type CustomerRow = Record<string, unknown>;
+type ProfileNameMap = Map<string, string>;
 
-function mapCustomer(row: CustomerRow): CustomerRecord {
+function mapCustomer(row: CustomerRow, profileNames: ProfileNameMap = new Map()): CustomerRecord {
+  const createdBy = row.created_by as string;
+  const updatedBy = row.updated_by as string | null;
+
   return {
     id: row.id as string,
     recordNo: row.record_no as string,
@@ -39,14 +43,46 @@ function mapCustomer(row: CustomerRow): CustomerRecord {
     customerPainPoints: row.customer_pain_points as string | null,
     longTermStrategy: row.long_term_strategy as string | null,
     createdAt: row.created_at as string,
-    createdBy: row.created_by as string,
+    createdBy,
+    createdByName: profileNames.get(createdBy) ?? null,
     updatedAt: row.updated_at as string,
-    updatedBy: row.updated_by as string | null,
+    updatedBy,
+    updatedByName: updatedBy ? profileNames.get(updatedBy) ?? null : null,
     version: row.version as number,
   };
 }
 
 const customerColumns = "*";
+
+async function findProfileNamesByIds(ids: Array<string | null | undefined>): Promise<ProfileNameMap> {
+  const uniqueIds = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  if (!uniqueIds.length) return new Map();
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("user_profiles")
+    .select("id, display_name")
+    .in("id", uniqueIds);
+
+  if (error) throw error;
+
+  return new Map(
+    (data ?? []).map((profile) => [
+      profile.id as string,
+      ((profile.display_name as string | null) || profile.id) as string,
+    ]),
+  );
+}
+
+async function mapCustomersWithProfileNames(rows: CustomerRow[]): Promise<CustomerRecord[]> {
+  const profileNames = await findProfileNamesByIds(rows.flatMap((row) => [row.created_by as string, row.updated_by as string | null]));
+  return rows.map((row) => mapCustomer(row, profileNames));
+}
+
+async function mapCustomerWithProfileName(row: CustomerRow): Promise<CustomerRecord> {
+  const profileNames = await findProfileNamesByIds([row.created_by as string, row.updated_by as string | null]);
+  return mapCustomer(row, profileNames);
+}
 
 function toCustomerPayload(input: CustomerInput) {
   return {
@@ -90,7 +126,7 @@ export async function findCustomers(): Promise<CustomerRecord[]> {
     .eq("is_deleted", false)
     .order("updated_at", { ascending: false });
   if (error) throw error;
-  return (data ?? []).map((row) => mapCustomer(row));
+  return mapCustomersWithProfileNames((data ?? []) as CustomerRow[]);
 }
 
 export async function findCustomerById(id: string): Promise<CustomerRecord | null> {
@@ -102,7 +138,7 @@ export async function findCustomerById(id: string): Promise<CustomerRecord | nul
     .eq("is_deleted", false)
     .maybeSingle();
   if (error) throw error;
-  return data ? mapCustomer(data) : null;
+  return data ? mapCustomerWithProfileName(data) : null;
 }
 
 export async function insertCustomer(input: CustomerInput, userId: string): Promise<CustomerRecord> {
@@ -113,7 +149,7 @@ export async function insertCustomer(input: CustomerInput, userId: string): Prom
     .select(customerColumns)
     .single();
   if (error) throw error;
-  return mapCustomer(data);
+  return mapCustomerWithProfileName(data);
 }
 
 export async function updateCustomer(input: CustomerInput, userId: string): Promise<CustomerRecord> {
@@ -128,5 +164,5 @@ export async function updateCustomer(input: CustomerInput, userId: string): Prom
     .maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("資料已被其他使用者更新，請重新整理後再試。");
-  return mapCustomer(data);
+  return mapCustomerWithProfileName(data);
 }

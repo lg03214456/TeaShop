@@ -1,10 +1,16 @@
 import { requirePermission } from "@/features/auth/service";
+import type { AuthContext } from "@/features/auth/types";
 import { findSampleInventory } from "@/features/inventory/repository";
 import { findSampleRecords, insertSampleRecord, updateSampleRecord } from "@/features/samples/repository";
 import type { SampleRecordInput } from "@/features/samples/schema";
 
 export async function listSampleRecords() {
   await requirePermission("samples.view");
+  return findSampleRecords();
+}
+
+export async function listSampleRecordsForAuth(auth: AuthContext) {
+  if (!auth.permissions.includes("samples.view")) throw new Error("FORBIDDEN");
   return findSampleRecords();
 }
 

@@ -1,26 +1,32 @@
 import { notFound, redirect } from "next/navigation";
-import { BackButton } from "@/components/layout/back-button";
 import { CustomerForm } from "@/components/records/customer-form";
-import { getCurrentAuthContext, getManagedRolesAndPermissions } from "@/features/auth/service";
-import { getCustomer } from "@/features/records/service";
+import { getCurrentAuthContext, getManagedRolesAndPermissionsForAuth } from "@/features/auth/service";
+import { getCustomerForAuth } from "@/features/records/service";
+
+const customerFormSections = ["detail", "business", "strategy"] as const;
+type CustomerFormSection = (typeof customerFormSections)[number];
+
+function getCustomerFormSection(value?: string): CustomerFormSection | undefined {
+  return customerFormSections.find((section) => section === value);
+}
 
 export default async function CustomerDetailPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ saved?: string; previewRole?: string }>;
+  searchParams: Promise<{ saved?: string; previewRole?: string; returnTo?: string; section?: string }>;
 }) {
   const auth = await getCurrentAuthContext();
   if (!auth) redirect("/login");
   if (!auth.permissions.includes("records.view")) redirect("/unauthorized");
 
-  const [{ id }, { saved, previewRole }] = await Promise.all([params, searchParams]);
-  const customer = await getCustomer(id);
+  const [{ id }, { saved, previewRole, returnTo, section }] = await Promise.all([params, searchParams]);
+  const customer = await getCustomerForAuth(auth, id);
   if (!customer) notFound();
 
   const rolePreviewOptions = auth.roles.some((role) => role.code === "super_admin")
-    ? (await getManagedRolesAndPermissions()).roles.map((role) => ({
+    ? (await getManagedRolesAndPermissionsForAuth(auth)).roles.map((role) => ({
       code: role.code,
       name: role.name,
       permissionCodes: role.permissionCodes,
@@ -29,11 +35,12 @@ export default async function CustomerDetailPage({
   const preview = rolePreviewOptions.find((role) => role.code === previewRole);
   const effectivePermissionCodes = preview?.permissionCodes ?? auth.permissions;
   const showSavedMessage = saved === "1";
+  const initialSection = getCustomerFormSection(section);
 
   return (
     <main className="min-h-screen bg-[#f2eadc] px-4 py-8 sm:px-6">
       <div className="mx-auto max-w-4xl">
-        <header className="mb-6 flex flex-col gap-4 border-b border-[#cbb88b] pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <header className="mb-6 border-b border-[#cbb88b] pb-5">
           <div>
             <p className="text-xs font-black tracking-[0.16em] text-[#987541]">{customer.recordNo}</p>
             <h1 className="mt-2 text-3xl font-black text-[#173f35]">{customer.name}</h1>
@@ -44,9 +51,6 @@ export default async function CustomerDetailPage({
               </p>
             )}
           </div>
-          <BackButton fallbackHref={`/?mode=admin${preview ? `&previewRole=${preview.code}` : ""}`} className="self-start rounded-xl border border-[#bca779] bg-[#fffdf8] px-4 py-2.5 text-sm font-bold text-[#285b39]">
-            返回上一頁
-          </BackButton>
         </header>
 
         {showSavedMessage && (
@@ -55,7 +59,7 @@ export default async function CustomerDetailPage({
           </div>
         )}
 
-        <CustomerForm mode="admin" customer={customer} permissionCodes={effectivePermissionCodes} />
+        <CustomerForm mode="admin" customer={customer} permissionCodes={effectivePermissionCodes} returnTo={returnTo} initialSection={initialSection} />
       </div>
     </main>
   );

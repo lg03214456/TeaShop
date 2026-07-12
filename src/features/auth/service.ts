@@ -62,6 +62,13 @@ export async function getManagedRolesAndPermissions() {
   return listManagedRolesAndPermissions();
 }
 
+export async function getManagedRolesAndPermissionsForAuth(auth: AuthContext) {
+  if (!auth.roles.some((role) => role.code === "super_admin")) {
+    throw new Error("FORBIDDEN");
+  }
+  return listManagedRolesAndPermissions();
+}
+
 export async function changeRolePermissions(
   roleCode: Exclude<RoleCode, "super_admin">,
   permissionCodes: PermissionCode[],

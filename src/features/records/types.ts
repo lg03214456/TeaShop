@@ -48,7 +48,9 @@ export type CustomerRecord = {
   longTermStrategy: string | null;
   createdAt: string;
   createdBy: string;
+  createdByName: string | null;
   updatedAt: string;
   updatedBy: string | null;
+  updatedByName: string | null;
   version: number;
 };

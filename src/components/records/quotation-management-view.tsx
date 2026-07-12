@@ -92,14 +92,22 @@ export function QuotationManagementView({
   initialQuotations,
   canManage,
   onQuotationsChange,
+  focusedCustomerId,
 }: {
   customers: CustomerRecord[];
   initialQuotations: Quotation[];
   canManage: boolean;
   onQuotationsChange?: (quotations: Quotation[]) => void;
+  focusedCustomerId?: string | null;
 }) {
   const [quotations, setQuotations] = useState(initialQuotations);
-  const [draft, setDraft] = useState<QuotationDraft>(createEmptyDraft(customers[0]?.id ?? ""));
+  const defaultCustomerId = focusedCustomerId ?? customers[0]?.id ?? "";
+  const focusedCustomer = focusedCustomerId ? customers.find((customer) => customer.id === focusedCustomerId) : undefined;
+  const selectableCustomers = focusedCustomer ? [focusedCustomer] : customers;
+  const visibleQuotations = focusedCustomerId
+    ? quotations.filter((quotation) => quotation.customerId === focusedCustomerId)
+    : quotations;
+  const [draft, setDraft] = useState<QuotationDraft>(createEmptyDraft(defaultCustomerId));
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -112,7 +120,7 @@ export function QuotationManagementView({
   };
 
   const resetDraft = () => {
-    setDraft(createEmptyDraft(customers[0]?.id ?? ""));
+    setDraft(createEmptyDraft(defaultCustomerId));
     setIsEditing(false);
   };
 
@@ -188,9 +196,9 @@ export function QuotationManagementView({
           </div>
           <button
             type="button"
-            disabled={!canManage || !customers.length}
+            disabled={!canManage || !selectableCustomers.length}
             onClick={() => {
-              setDraft(createEmptyDraft(customers[0]?.id ?? ""));
+              setDraft(createEmptyDraft(defaultCustomerId));
               setMessage("");
               setError("");
               setIsEditing(true);
@@ -203,6 +211,12 @@ export function QuotationManagementView({
 
         {!canManage && <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-700">目前帳號只能查看報價單，沒有新增或編輯權限。</p>}
         {!customers.length && <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-700">尚未建立廠家資料，需先建立廠家才能新增報價單。</p>}
+        {focusedCustomer && (
+          <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            <span className="font-bold">已綁定廠家：</span>{focusedCustomer.name}
+            <span className="ml-2 text-emerald-700">新增報價單會自動帶入此廠家。</span>
+          </div>
+        )}
         {message && <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{message}</p>}
         {error && <p className="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
       </section>
@@ -220,9 +234,15 @@ export function QuotationManagementView({
           <div className="mt-5 grid gap-4 sm:grid-cols-3">
             <label className="text-sm font-semibold text-slate-700">
               對應廠商 *
-              <select value={draft.customerId} onChange={(event) => setDraft((current) => ({ ...current, customerId: event.target.value }))} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 font-normal">
-                {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
+              <select
+                value={draft.customerId}
+                disabled={Boolean(focusedCustomer)}
+                onChange={(event) => setDraft((current) => ({ ...current, customerId: event.target.value }))}
+                className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 font-normal disabled:bg-slate-100 disabled:text-slate-500"
+              >
+                {selectableCustomers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
               </select>
+              {focusedCustomer && <span className="mt-1 block text-xs font-normal text-slate-500">從廠家進入時，報價單會固定綁定此廠家。</span>}
             </label>
             <label className="text-sm font-semibold text-slate-700">
               報價日期
@@ -325,7 +345,7 @@ export function QuotationManagementView({
       )}
 
       <section className="grid gap-4 xl:grid-cols-2">
-        {quotations.map((quotation) => {
+        {visibleQuotations.map((quotation) => {
           const customer = customerMap.get(quotation.customerId);
           return (
             <article key={quotation.id} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -361,7 +381,7 @@ export function QuotationManagementView({
             </article>
           );
         })}
-        {!quotations.length && <p className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 xl:col-span-2">尚未建立報價單。</p>}
+        {!visibleQuotations.length && <p className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 xl:col-span-2">{focusedCustomer ? `${focusedCustomer.name} 尚未建立報價單。` : "尚未建立報價單。"}</p>}
       </section>
     </div>
   );
