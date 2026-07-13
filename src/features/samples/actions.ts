@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { sampleRecordInputSchema } from "@/features/samples/schema";
-import { saveSampleRecord } from "@/features/samples/service";
+import { deleteSampleRecord, saveSampleRecord } from "@/features/samples/service";
 import type { SampleRecord } from "@/features/samples/types";
 
 export type SampleRecordActionResult =
@@ -25,5 +25,15 @@ export async function saveSampleRecordAction(input: unknown): Promise<SampleReco
     return { ok: true, record };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "儲存樣品紀錄失敗。" };
+  }
+}
+
+export async function deleteSampleRecordAction(id: string): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+  try {
+    await deleteSampleRecord(id);
+    revalidatePath("/");
+    return { ok: true, message: "送樣紀錄已刪除。" };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "刪除送樣紀錄失敗。" };
   }
 }

@@ -6,6 +6,7 @@ import {
   softDeleteSampleInventoryItem,
   updateSampleInventoryItem,
 } from "@/features/inventory/repository";
+import { hasSampleRecordReferencingInventory } from "@/features/samples/repository";
 import type { SampleInventoryInput } from "@/features/inventory/schema";
 
 export async function listSampleInventory() {
@@ -25,5 +26,9 @@ export async function saveSampleInventoryItem(input: SampleInventoryInput) {
 
 export async function deleteSampleInventoryItem(id: string) {
   const auth = await requirePermission("inventory.manage");
+  const isReferenced = await hasSampleRecordReferencingInventory(id);
+  if (isReferenced) {
+    throw new Error("此樣品庫存已被送樣紀錄使用，為避免歷史紀錄失去對應樣品，請先處理相關送樣紀錄後再刪除。");
+  }
   await softDeleteSampleInventoryItem(id, auth.userId);
 }

@@ -11,7 +11,7 @@ import { signOutAction } from "@/features/auth/actions";
 import type { RoleCode, RolePreviewOption } from "@/features/auth/types";
 import type { SampleInventoryItem } from "@/features/inventory/types";
 import type { Quotation } from "@/features/quotes/types";
-import { createQuickCustomerAction } from "@/features/records/actions";
+import { createQuickCustomerAction, deleteCustomerAction } from "@/features/records/actions";
 import type { SampleRecord } from "@/features/samples/types";
 import { optionLabels } from "@/features/settings/helpers";
 import type { SystemOption } from "@/features/settings/types";
@@ -347,8 +347,8 @@ function AdminCustomerCreateDialog({ onClose, onCreated }: { onClose: () => void
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="admin-create-customer-title" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
-      <section className="max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-3xl border border-[#d8c9a9] bg-[#fffdf8] shadow-2xl">
-        <header className="flex items-start justify-between gap-4 border-b border-[#e5ddca] bg-[#f6f1e8] px-6 py-5">
+      <section className="flex h-[880px] max-h-[calc(100vh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-[#d8c9a9] bg-[#fffdf8] shadow-2xl">
+        <header className="shrink-0 flex items-start justify-between gap-4 border-b border-[#e5ddca] bg-[#f6f1e8] px-6 py-5">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#987541]">Admin Create</p>
             <h2 id="admin-create-customer-title" className="mt-1 text-xl font-black text-[#173f35]">新增廠家</h2>
@@ -357,7 +357,7 @@ function AdminCustomerCreateDialog({ onClose, onCreated }: { onClose: () => void
           <button type="button" onClick={onClose} disabled={saving} className="rounded-full border border-[#cfbd95] bg-white px-3 py-1.5 text-sm font-bold text-[#6b604f] disabled:opacity-40">關閉</button>
         </header>
 
-        <div className="max-h-[calc(90vh-150px)] overflow-y-auto px-6 py-5">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
             <section className="space-y-5 rounded-2xl border border-[#cfbd95] bg-[#f6f1e8] p-4">
               <AdminField label="店名／廠商名稱" required>
@@ -430,7 +430,7 @@ function AdminCustomerCreateDialog({ onClose, onCreated }: { onClose: () => void
           {error && <p className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
         </div>
 
-        <footer className="grid grid-cols-2 gap-3 border-t border-[#e5ddca] bg-[#fffdf8] px-6 py-4">
+        <footer className="shrink-0 grid grid-cols-2 gap-3 border-t border-[#e5ddca] bg-[#fffdf8] px-6 py-4">
           <button type="button" onClick={onClose} disabled={saving} className="rounded-xl border border-[#cfbd95] bg-white py-3 font-bold text-[#6b604f] disabled:opacity-40">取消</button>
           <button type="button" disabled={!complete || saving} onClick={submit} className="rounded-xl bg-[#286533] py-3 font-bold text-white disabled:opacity-40">{saving ? "儲存中..." : "建立單據"}</button>
         </footer>
@@ -536,19 +536,36 @@ function CustomerDetail({
   customerRecord,
   onClose,
   onOpenQuotes,
+  quotations,
+  onQuotationsChange,
+  customerTasks,
+  taskTypes,
+  taskStatuses,
+  onTasksChange,
   onUpdated,
+  onDeleted,
 }: {
   customer: Customer;
   customerRecord?: CustomerRecord;
   onClose: () => void;
   onOpenQuotes: (customer: Customer) => void;
+  quotations: Quotation[];
+  onQuotationsChange: (quotations: Quotation[]) => void;
+  customerTasks: CustomerTask[];
+  taskTypes: string[];
+  taskStatuses: string[];
+  onTasksChange: (tasks: CustomerTask[]) => void;
   onUpdated: (customer: CustomerRecord) => void;
+  onDeleted: (customerId: string) => void;
 }) {
   const { permissions } = useAccessControl();
   const [isEditing, setIsEditing] = useState(false);
   const [activeTab, setActiveTab] = useState<CustomerDetailTab>("detail");
   const [editModule, setEditModule] = useState<CustomerEditModule>("basic");
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [error, setError] = useState("");
   const [name, setName] = useState(customerRecord?.name ?? customer.name);
   const [region, setRegion] = useState(customerRecord?.region ?? customer.region);
@@ -631,6 +648,24 @@ function CustomerDetail({
     setIsEditing(false);
   };
 
+  const deleteCustomer = async () => {
+    if (!customerRecord || deleting) return;
+
+    setDeleting(true);
+    setError("");
+    const result = await deleteCustomerAction(customerRecord.id);
+    setDeleting(false);
+
+    if (!result.ok) {
+      setDeleteError(result.message);
+      setDeleteDialogOpen(false);
+      return;
+    }
+
+    setDeleteDialogOpen(false);
+    onDeleted(customerRecord.id);
+  };
+
   return (
     <section className="space-y-5">
       <div className="overflow-hidden rounded-2xl border border-[#d8c9a9] bg-slate-50 shadow-sm">
@@ -662,7 +697,8 @@ function CustomerDetail({
                     <span className={`rounded-full px-3 py-1.5 text-sm font-bold ring-1 ${gradeBadgeClass(customer.grade)}`}>{customer.grade} · {customer.grade === "A" ? "高潛力" : customer.grade === "B" ? "可培養" : "觀察"}</span>
                   </div>
                 </div>
-                <div className="mt-5 flex flex-wrap gap-2">
+                <div className="mt-5 flex flex-wrap gap-2 [&>button:last-child]:hidden">
+                  {customerRecord && permissions.deleteRecords && <button type="button" onClick={() => setDeleteDialogOpen(true)} className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700">刪除</button>}
                   {customerRecord && permissions.editRecords && <button type="button" onClick={() => setIsEditing(true)} className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm">編輯</button>}
                   {permissions.deleteRecords && <button type="button" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700">刪除</button>}
                 </div>
@@ -719,11 +755,57 @@ function CustomerDetail({
                   </div>
                 )}
 
+                {activeTab === "development" && (
+                  <div className="mt-6 border-t border-[#e0ddd5] pt-5">
+                    <h4 className="mb-3 text-sm font-bold text-[#777269]">商業價值</h4>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <DetailField label="目前使用茶商" value={customerRecord?.teaSuppliers?.length ? customerRecord.teaSuppliers.join("、") : customer.competitors.join("、")} />
+                      <DetailField label="目前使用茶款" value={customerRecord?.teaProducts?.length ? customerRecord.teaProducts.join("、") : ""} />
+                      <DetailField label="月用量" value={customer.monthly} />
+                      <DetailField label="是否 OEM" value={customerRecord?.hasOem ? `YES${customerRecord.oemFactoryName ? `｜${customerRecord.oemFactoryName}` : ""}` : "NO"} />
+                      <DetailField label="是否配送" value={customerRecord?.hasDelivery ? `YES${customerRecord.deliveryVehicleCount ? `｜${customerRecord.deliveryVehicleCount} 台車` : ""}` : "NO"} />
+                      <DetailField label="是否連鎖" value={customerRecord?.isChain ? `YES${customerRecord.branchCount ? `｜${customerRecord.branchCount} 家` : ""}${customerRecord.chainRegions ? `｜${customerRecord.chainRegions}` : ""}${customerRecord.operationMode ? `｜${customerRecord.operationMode}` : ""}` : "NO"} />
+                    </div>
+                  </div>
+                )}
+
                 {activeTab === "quotes" && (
+                  permissions.viewQuotes ? (
+                    <QuotationManagementView
+                      customers={customerRecord ? [customerRecord] : []}
+                      initialQuotations={quotations}
+                      canManage={permissions.updateQuotes}
+                      onQuotationsChange={onQuotationsChange}
+                      focusedCustomerId={customerRecord?.id ?? customer.recordId}
+                    />
+                  ) : (
+                    <div className="rounded-xl border border-amber-100 bg-amber-50 p-5 text-sm text-amber-700">
+                      目前帳號沒有查看報價單權限。
+                    </div>
+                  )
+                )}
+
+                {false && activeTab === "quotes" && (
                   <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-5">
                     <h4 className="font-bold text-[#173f35]">報價單</h4>
                     <p className="mt-2 text-sm text-[#777269]">查看此廠家的報價單，會自動帶入廠家識別。</p>
                     {permissions.viewQuotes && <button type="button" onClick={() => onOpenQuotes(customer)} className="mt-4 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm">查看報價單</button>}
+                  </div>
+                )}
+
+                {activeTab === "development" && (
+                  <div className="mt-6 rounded-xl border border-[#e0ddd5] bg-[#fbfaf7] p-5">
+                    <h4 className="mb-3 text-sm font-bold text-[#777269]">商業價值補充</h4>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <DetailField label="是否 OEM" value={customerRecord?.hasOem ? "YES" : "NO"} />
+                      <DetailField label="代工廠名稱" value={customerRecord?.hasOem ? customerRecord.oemFactoryName : ""} />
+                      <DetailField label="是否配送" value={customerRecord?.hasDelivery ? "YES" : "NO"} />
+                      <DetailField label="配送車數" value={customerRecord?.hasDelivery && customerRecord.deliveryVehicleCount ? `${customerRecord.deliveryVehicleCount} 台車` : ""} />
+                      <DetailField label="是否連鎖" value={customerRecord?.isChain ? "YES" : "NO"} />
+                      <DetailField label="連鎖家數" value={customerRecord?.isChain && customerRecord.branchCount ? `${customerRecord.branchCount} 家` : ""} />
+                      <DetailField label="連鎖分布區域" value={customerRecord?.isChain ? customerRecord.chainRegions : ""} />
+                      <DetailField label="連鎖經營型態" value={customerRecord?.isChain ? customerRecord.operationMode : ""} />
+                    </div>
                   </div>
                 )}
 
@@ -736,6 +818,24 @@ function CustomerDetail({
                 )}
 
                 {activeTab === "tasks" && (
+                  permissions.viewTasks ? (
+                    <TaskManagementView
+                      customers={customerRecord ? [customerRecord] : []}
+                      initialTasks={customerTasks}
+                      taskTypes={taskTypes}
+                      taskStatuses={taskStatuses}
+                      canManage={permissions.manageTasks}
+                      onTasksChange={onTasksChange}
+                      focusedCustomerId={customerRecord?.id ?? customer.recordId}
+                    />
+                  ) : (
+                    <div className="rounded-xl border border-amber-100 bg-amber-50 p-5 text-sm text-amber-700">
+                      目前帳號沒有查看任務權限。
+                    </div>
+                  )
+                )}
+
+                {false && activeTab === "tasks" && (
                   <div className="rounded-xl border border-[#e0ddd5] bg-[#fbfaf7] p-5 text-sm text-[#777269]">
                     任務資料目前由「任務管理」模組維護。後續可再把此廠家的任務列表嵌入這個分頁。
                   </div>
@@ -746,10 +846,37 @@ function CustomerDetail({
         </div>
       </div>
 
+      {deleteDialogOpen && customerRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" onMouseDown={(event) => { if (event.target === event.currentTarget && !deleting) setDeleteDialogOpen(false); }}>
+          <section className="w-full max-w-md rounded-3xl border border-rose-100 bg-white p-6 shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
+            <h3 className="text-lg font-black text-slate-900">確認刪除廠家？</h3>
+            <p className="mt-3 text-sm leading-6 text-slate-600">
+              這會將「{customerRecord.name}」標記為刪除。若此廠家已有送樣紀錄、報價單或任務，系統會阻擋刪除，避免單據失去對應廠家。
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button type="button" onClick={() => setDeleteDialogOpen(false)} disabled={deleting} className="rounded-xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700 disabled:opacity-40">取消</button>
+              <button type="button" onClick={deleteCustomer} disabled={deleting} className="rounded-xl bg-rose-600 py-3 text-sm font-semibold text-white disabled:opacity-40">
+                {deleting ? "刪除中..." : "確認刪除"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {deleteError && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" onMouseDown={(event) => { if (event.target === event.currentTarget) setDeleteError(""); }}>
+          <section className="w-full max-w-md rounded-3xl border border-amber-100 bg-white p-6 shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
+            <h3 className="text-lg font-black text-slate-900">無法刪除主檔</h3>
+            <p className="mt-3 text-sm leading-6 text-slate-600">{deleteError}</p>
+            <button type="button" onClick={() => setDeleteError("")} className="mt-5 w-full rounded-xl bg-emerald-700 py-3 text-sm font-semibold text-white">我知道了</button>
+          </section>
+        </div>
+      )}
+
       {isEditing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="admin-customer-edit-title" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setIsEditing(false); }}>
           <section className="flex h-[960px] max-h-[calc(100vh-1rem)] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-[#d8c9a9] bg-[#fffdf8] shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
-            <header className="shrink-0 flex items-center justify-between gap-3 border-b border-[#e0ddd5] bg-[#f6f1e8] px-6 py-5">
+            <header className="shrink-0 flex items-center justify-between gap-3 border-b border-[#e0ddd5] bg-[#f6f1e8] px-6 py-5 [&>button:first-child]:invisible">
               <button type="button" onClick={() => setIsEditing(false)} disabled={saving} className="text-sm font-medium text-slate-500 hover:text-slate-900 disabled:opacity-40">取消</button>
               <div className="text-center">
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#987541]">Edit Customer</p>
@@ -1017,6 +1144,11 @@ export function RecordsPrototype({
     setSelectedCustomer(toCustomerRow(customer, previousIndex >= 0 ? previousIndex : 0));
   };
 
+  const handleCustomerDeleted = (customerId: string) => {
+    onCustomerRecordsChange(customerRecords.filter((item) => item.id !== customerId));
+    setSelectedCustomer(null);
+  };
+
   return (
     <div className="min-h-screen bg-[#f5f7f4] text-slate-900">
       <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col overflow-hidden bg-[#173f35] text-white transition-all duration-200 lg:flex ${sidebarCollapsed ? "w-20" : "w-64"}`}>
@@ -1154,7 +1286,7 @@ export function RecordsPrototype({
         <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-[#f5f7f4]/90 px-5 py-4 backdrop-blur md:px-8"><div className="mx-auto flex max-w-7xl items-center justify-between"><div><p className="text-xs font-medium text-emerald-700">PIN CHAU CDS · {roleLabels[role]}</p><h1 className="mt-1 text-xl font-semibold">{currentLabel}</h1></div><span className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${permissions.readOnly ? "border-amber-200 bg-amber-50 text-amber-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{permissions.readOnly ? "唯讀權限" : "可編輯"}</span></div><nav className="mt-4 flex gap-2 overflow-x-auto lg:hidden">{allowedNavigation.map((item) => <button key={item.id} type="button" onClick={() => switchView(item.id)} className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium ${activeView === item.id ? "bg-emerald-800 text-white" : "bg-white text-slate-500"}`}>{item.label}</button>)}</nav></header>
         <main className="p-5 md:p-8">
           {activeView === "dashboard" && <DashboardView customers={customerRows} onSelect={openCustomer} />}
-          {activeView === "customers" && (selectedCustomer ? <CustomerDetail customer={selectedCustomer} customerRecord={selectedCustomerRecord} onClose={() => setSelectedCustomer(null)} onOpenQuotes={openCustomerQuotes} onUpdated={handleCustomerUpdated} /> : <CustomersView customers={customerRows} onSelect={openCustomer} canCreate={permissions.createRecords} onCreateClick={() => setIsCreateDialogOpen(true)} />)}
+          {activeView === "customers" && (selectedCustomer ? <CustomerDetail customer={selectedCustomer} customerRecord={selectedCustomerRecord} onClose={() => setSelectedCustomer(null)} onOpenQuotes={openCustomerQuotes} quotations={quotations} onQuotationsChange={onQuotationsChange} customerTasks={customerTasks} taskTypes={taskTypes} taskStatuses={taskStatuses} onTasksChange={onTasksChange} onUpdated={handleCustomerUpdated} onDeleted={handleCustomerDeleted} /> : <CustomersView customers={customerRows} onSelect={openCustomer} canCreate={permissions.createRecords} onCreateClick={() => setIsCreateDialogOpen(true)} />)}
           {activeView === "samples" && <SampleManagementView customers={customerRecords} inventoryItems={inventoryItems} initialRecords={sampleRecords} canManage={permissions.updateSamples} onRecordsChange={onSampleRecordsChange} />}
           {activeView === "inventory" && <InventoryManagerView items={inventoryItems} canManage={permissions.manageInventory} onItemsChange={onInventoryItemsChange} />}
           {activeView === "quotes" && <QuotationManagementView customers={customerRecords} initialQuotations={quotations} canManage={permissions.updateQuotes} onQuotationsChange={onQuotationsChange} focusedCustomerId={focusedQuoteCustomerId} />}

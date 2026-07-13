@@ -166,3 +166,39 @@ export async function updateCustomer(input: CustomerInput, userId: string): Prom
   if (!data) throw new Error("資料已被其他使用者更新，請重新整理後再試。");
   return mapCustomerWithProfileName(data);
 }
+async function tableHasActiveRows(table: string, column: string, value: string) {
+  const supabase = await createClient();
+  const { count, error } = await supabase
+    .from(table)
+    .select("id", { count: "exact", head: true })
+    .eq(column, value)
+    .eq("is_deleted", false);
+
+  if (error) {
+    if (error.code === "PGRST205" || error.code === "42P01") return false;
+    throw error;
+  }
+
+  return Boolean(count && count > 0);
+}
+
+export async function hasCustomerRelations(customerId: string) {
+  const [hasSamples, hasQuotations, hasTasks] = await Promise.all([
+    tableHasActiveRows("sample_records", "customer_id", customerId),
+    tableHasActiveRows("quotations", "customer_id", customerId),
+    tableHasActiveRows("customer_tasks", "customer_id", customerId),
+  ]);
+
+  return hasSamples || hasQuotations || hasTasks;
+}
+
+export async function softDeleteCustomer(id: string, userId: string): Promise<void> {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("customers")
+    .update({ is_deleted: true, updated_by: userId })
+    .eq("id", id)
+    .eq("is_deleted", false);
+
+  if (error) throw error;
+}

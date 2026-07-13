@@ -1,6 +1,6 @@
 import { requirePermission } from "@/features/auth/service";
 import type { AuthContext } from "@/features/auth/types";
-import { findCustomerById, findCustomers, insertCustomer, updateCustomer } from "@/features/records/repository";
+import { findCustomerById, findCustomers, hasCustomerRelations, insertCustomer, softDeleteCustomer, updateCustomer } from "@/features/records/repository";
 import { getRecordEditCapabilities, recordEditGroupLabels, type RecordEditGroup } from "@/features/records/permissions";
 import type { CustomerInput } from "@/features/records/schema";
 import type { CustomerRecord } from "@/features/records/types";
@@ -43,6 +43,15 @@ export async function saveCustomer(input: CustomerInput) {
   }
 
   return updateCustomer(input, auth.userId);
+}
+
+export async function deleteCustomer(id: string) {
+  const auth = await requirePermission("records.delete");
+  const hasRelations = await hasCustomerRelations(id);
+  if (hasRelations) {
+    throw new Error("此廠家已有送樣紀錄、報價單或任務，為避免單據失去對應廠家，請先處理相關單據後再刪除。");
+  }
+  await softDeleteCustomer(id, auth.userId);
 }
 
 const editableFieldsByGroup = {

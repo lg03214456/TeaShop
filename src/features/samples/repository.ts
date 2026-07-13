@@ -114,3 +114,24 @@ export async function updateSampleRecord(input: SampleRecordInput, userId: strin
 
   return mapSampleRecord(data);
 }
+
+export async function softDeleteSampleRecord(id: string, userId: string): Promise<void> {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("sample_records")
+    .update({ is_deleted: true, updated_by: userId })
+    .eq("id", id)
+    .eq("is_deleted", false);
+
+  if (error) {
+    if (isMissingSampleRecordsTable(error)) throw new Error(missingSampleRecordsTableMessage());
+    throw error;
+  }
+}
+
+export async function hasSampleRecordReferencingInventory(sampleInventoryId: string): Promise<boolean> {
+  const records = await findSampleRecords();
+  return records.some((record) =>
+    record.sampleItems.some((item) => item.sampleInventoryId === sampleInventoryId),
+  );
+}

@@ -80,6 +80,17 @@ function formatCurrency(value: number) {
   }).format(value);
 }
 
+function formatDateTime(value: string) {
+  return new Intl.DateTimeFormat("zh-TW", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Taipei",
+  }).format(new Date(value));
+}
+
 function statusTone(status: QuotationStatus) {
   if (status === "已成交") return "bg-emerald-50 text-emerald-700";
   if (status === "議價中") return "bg-orange-50 text-orange-700";
@@ -104,15 +115,30 @@ export function QuotationManagementView({
   const defaultCustomerId = focusedCustomerId ?? customers[0]?.id ?? "";
   const focusedCustomer = focusedCustomerId ? customers.find((customer) => customer.id === focusedCustomerId) : undefined;
   const selectableCustomers = focusedCustomer ? [focusedCustomer] : customers;
-  const visibleQuotations = focusedCustomerId
-    ? quotations.filter((quotation) => quotation.customerId === focusedCustomerId)
-    : quotations;
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<QuotationStatus | "all">("all");
+  const [customerFilter, setCustomerFilter] = useState("all");
   const [draft, setDraft] = useState<QuotationDraft>(createEmptyDraft(defaultCustomerId));
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const customerMap = useMemo(() => new Map(customers.map((customer) => [customer.id, customer])), [customers]);
+  const baseQuotations = focusedCustomerId
+    ? quotations.filter((quotation) => quotation.customerId === focusedCustomerId)
+    : quotations;
+  const visibleQuotations = baseQuotations.filter((quotation) => {
+    const customer = customerMap.get(quotation.customerId);
+    const keyword = query.trim().toLowerCase();
+    const matchesQuery = !keyword
+      || quotation.quotationNo.toLowerCase().includes(keyword)
+      || quotation.note?.toLowerCase().includes(keyword)
+      || customer?.name.toLowerCase().includes(keyword)
+      || quotation.items.some((item) => item.productName.toLowerCase().includes(keyword));
+    const matchesStatus = statusFilter === "all" || quotation.status === statusFilter;
+    const matchesCustomer = focusedCustomerId || customerFilter === "all" || quotation.customerId === customerFilter;
+    return matchesQuery && matchesStatus && matchesCustomer;
+  });
 
   const updateQuotations = (nextQuotations: Quotation[]) => {
     setQuotations(nextQuotations);
@@ -217,12 +243,48 @@ export function QuotationManagementView({
             <span className="ml-2 text-emerald-700">新增報價單會自動帶入此廠家。</span>
           </div>
         )}
+        {!focusedCustomer && (
+          <div className="mt-5 grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-[1fr_180px_220px]">
+            <label className="text-xs font-bold text-slate-500">
+              關鍵字
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="搜尋報價單編號、廠家、商品..."
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-normal text-slate-700 outline-none focus:border-emerald-500"
+              />
+            </label>
+            <label className="text-xs font-bold text-slate-500">
+              報價狀態
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value as QuotationStatus | "all")}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-normal text-slate-700 outline-none focus:border-emerald-500"
+              >
+                <option value="all">全部狀態</option>
+                {quotationStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-bold text-slate-500">
+              對應廠家
+              <select
+                value={customerFilter}
+                onChange={(event) => setCustomerFilter(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-normal text-slate-700 outline-none focus:border-emerald-500"
+              >
+                <option value="all">全部廠家</option>
+                {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
+              </select>
+            </label>
+          </div>
+        )}
         {message && <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{message}</p>}
         {error && <p className="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
       </section>
 
       {isEditing && (
-        <section className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) resetDraft(); }}>
+        <section className="h-[940px] max-h-[calc(100vh-1rem)] w-full max-w-7xl overflow-y-auto rounded-3xl border border-[#d8c9a9] bg-[#fffdf8] p-6 shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="font-semibold text-slate-900">{draft.id ? "編輯報價單" : "新增報價單"}</h3>
@@ -342,10 +404,15 @@ export function QuotationManagementView({
             {saving ? "儲存中…" : draft.id ? "儲存報價單" : "建立報價單"}
           </button>
         </section>
+        </div>
       )}
 
       <section className="grid gap-4 xl:grid-cols-2">
         {visibleQuotations.map((quotation) => {
+          const customer = customerMap.get(quotation.customerId);
+          return <QuotationCard key={quotation.id} quotation={quotation} customerName={customer?.name} showCustomerName={!focusedCustomer} canManage={canManage} onEdit={() => { setDraft(toDraft(quotation)); setMessage(""); setError(""); setIsEditing(true); }} />;
+        })}
+        {false && visibleQuotations.map((quotation) => {
           const customer = customerMap.get(quotation.customerId);
           return (
             <article key={quotation.id} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -384,5 +451,72 @@ export function QuotationManagementView({
         {!visibleQuotations.length && <p className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 xl:col-span-2">{focusedCustomer ? `${focusedCustomer.name} 尚未建立報價單。` : "尚未建立報價單。"}</p>}
       </section>
     </div>
+  );
+}
+
+function QuotationCard({
+  quotation,
+  customerName,
+  showCustomerName,
+  canManage,
+  onEdit,
+}: {
+  quotation: Quotation;
+  customerName?: string;
+  showCustomerName: boolean;
+  canManage: boolean;
+  onEdit: () => void;
+}) {
+  return (
+    <article className="rounded-xl border border-[#ded8ce] bg-white p-5 shadow-sm">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h3 className="text-base font-black text-slate-950">{quotation.quotationNo}</h3>
+            {canManage && (
+              <button
+                type="button"
+                onClick={onEdit}
+                title="編輯報價單"
+                aria-label={`編輯報價單 ${quotation.quotationNo}`}
+                className="inline-flex size-8 items-center justify-center rounded-full border border-[#d8c9a9] bg-[#fffaf0] text-sm text-[#286533] transition hover:bg-[#286533] hover:text-white"
+              >
+                ✎
+              </button>
+            )}
+          </div>
+          {showCustomerName && <p className="mt-1 text-sm font-semibold text-slate-600">{customerName ?? "未知廠家"}</p>}
+          <p className="mt-1 text-sm text-slate-500">{quotation.quoteDate}</p>
+          <p className="mt-1 text-xs text-slate-400">最後更新：{formatDateTime(quotation.updatedAt)} · v{quotation.version}</p>
+        </div>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusTone(quotation.status)}`}>{quotation.status}</span>
+      </div>
+
+      <div className="mt-5 divide-y divide-[#e7e0d6] border-b border-[#e7e0d6]">
+        {quotation.items.map((item) => (
+          <div key={item.id} className="grid grid-cols-[1fr_auto] items-center gap-4 py-3 text-sm">
+            <div>
+              <p className="font-medium text-slate-800">{item.productName}</p>
+              <p className="mt-1 text-xs text-slate-500">{item.specification || "—"}</p>
+            </div>
+            <p className="whitespace-nowrap text-right font-bold text-slate-950">{item.quantity} {item.unit} × {formatCurrency(item.unitPrice)}</p>
+          </div>
+        ))}
+      </div>
+
+      {quotation.note && <p className="mt-3 rounded-xl bg-[#f7f4ef] px-4 py-3 text-sm text-slate-500">備註：{quotation.note}</p>}
+
+      <div className="mt-4 flex items-center justify-between gap-3">
+        {false && canManage ? (
+          <button type="button" onClick={onEdit} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600">編輯報價</button>
+        ) : (
+          <span />
+        )}
+        <div className="text-right text-sm">
+          <span className="text-slate-500">合計</span>
+          <strong className="ml-4 text-lg font-black text-emerald-700">{formatCurrency(quotation.totalAmount)}</strong>
+        </div>
+      </div>
+    </article>
   );
 }

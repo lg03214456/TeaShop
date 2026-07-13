@@ -150,7 +150,7 @@ export async function updateQuotation(input: QuotationInput, userId: string): Pr
   const supabase = await createClient();
   const { data: quotation, error: quotationError } = await supabase
     .from("quotations")
-    .update({ ...toQuotationPayload(input), updated_by: userId, version: input.version + 1 })
+    .update({ ...toQuotationPayload(input), updated_by: userId, updated_at: new Date().toISOString(), version: input.version + 1 })
     .eq("id", input.id)
     .eq("version", input.version)
     .eq("is_deleted", false)

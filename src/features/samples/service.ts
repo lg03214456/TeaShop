@@ -1,7 +1,7 @@
 import { requirePermission } from "@/features/auth/service";
 import type { AuthContext } from "@/features/auth/types";
 import { findSampleInventory } from "@/features/inventory/repository";
-import { findSampleRecords, insertSampleRecord, updateSampleRecord } from "@/features/samples/repository";
+import { findSampleRecords, insertSampleRecord, softDeleteSampleRecord, updateSampleRecord } from "@/features/samples/repository";
 import type { SampleRecordInput } from "@/features/samples/schema";
 
 export async function listSampleRecords() {
@@ -18,6 +18,11 @@ export async function saveSampleRecord(input: SampleRecordInput) {
   const auth = await requirePermission("samples.manage");
   await validateSampleQuantities(input);
   return input.id ? updateSampleRecord(input, auth.userId) : insertSampleRecord(input, auth.userId);
+}
+
+export async function deleteSampleRecord(id: string) {
+  const auth = await requirePermission("samples.manage");
+  await softDeleteSampleRecord(id, auth.userId);
 }
 
 async function validateSampleQuantities(input: SampleRecordInput) {

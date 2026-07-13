@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { customerInputSchema } from "@/features/records/schema";
-import { saveCustomer } from "@/features/records/service";
+import { deleteCustomer, saveCustomer } from "@/features/records/service";
 
 export type CustomerFormState = {
   status: "idle" | "error";
@@ -110,6 +110,16 @@ export async function createQuickCustomerAction(input: unknown): Promise<QuickCu
     return { ok: true, customer };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : "廠家資料建立失敗，請稍後再試。" };
+  }
+}
+
+export async function deleteCustomerAction(id: string): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+  try {
+    await deleteCustomer(id);
+    revalidatePath("/");
+    return { ok: true, message: "廠家已刪除。" };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "刪除廠家失敗。" };
   }
 }
 

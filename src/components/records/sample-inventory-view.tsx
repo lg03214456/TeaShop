@@ -65,6 +65,8 @@ export function SampleInventoryView({
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SampleInventoryItem | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -101,7 +103,8 @@ export function SampleInventoryView({
     setSaving(false);
 
     if (!result.ok) {
-      setError(result.message);
+      setDeleteError(result.message);
+      setDeleteTarget(null);
       return;
     }
 
@@ -117,8 +120,6 @@ export function SampleInventoryView({
 
   const remove = async (item: SampleInventoryItem) => {
     if (deletingId || !canManage) return;
-    const confirmed = window.confirm(`確定要刪除「${item.sampleName}」嗎？`);
-    if (!confirmed) return;
 
     setDeletingId(item.id);
     setError("");
@@ -134,6 +135,7 @@ export function SampleInventoryView({
     updateItems(items.filter((current) => current.id !== item.id));
     if (draft.id === item.id) resetForm();
     setMessage("樣品已刪除。");
+    setDeleteTarget(null);
   };
 
   return (
@@ -172,7 +174,8 @@ export function SampleInventoryView({
       </section>
 
       {isEditing && (
-        <section className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-5 shadow-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving && !deletingId) resetForm(); }}>
+        <section className="h-[720px] max-h-[calc(100vh-1rem)] w-full max-w-5xl overflow-y-auto rounded-3xl border border-[#d8c9a9] bg-[#fffdf8] p-6 shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="font-semibold text-slate-900">{draft.id ? "編輯樣品庫存" : "新增樣品庫存"}</h3>
@@ -184,7 +187,7 @@ export function SampleInventoryView({
                 disabled={!canManage || deletingId === draft.id}
                 onClick={() => {
                   const item = items.find((current) => current.id === draft.id);
-                  if (item) void remove(item);
+                  if (item) setDeleteTarget(item);
                 }}
                 className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700 disabled:opacity-45"
               >
@@ -271,6 +274,34 @@ export function SampleInventoryView({
             </button>
           </div>
         </section>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" onMouseDown={(event) => { if (event.target === event.currentTarget && !deletingId) setDeleteTarget(null); }}>
+          <section className="w-full max-w-md rounded-3xl border border-rose-100 bg-white p-6 shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
+            <h3 className="text-lg font-black text-slate-900">確認刪除樣品庫存？</h3>
+            <p className="mt-3 text-sm leading-6 text-slate-600">
+              這會將「{deleteTarget.sampleName}」標記為刪除。若此樣品已被送樣紀錄使用，系統會阻擋刪除，避免歷史紀錄失去對應樣品。
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button type="button" onClick={() => setDeleteTarget(null)} disabled={Boolean(deletingId)} className="rounded-xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-700 disabled:opacity-40">取消</button>
+              <button type="button" onClick={() => void remove(deleteTarget)} disabled={Boolean(deletingId)} className="rounded-xl bg-rose-600 py-3 text-sm font-semibold text-white disabled:opacity-40">
+                {deletingId ? "刪除中..." : "確認刪除"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {deleteError && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" onMouseDown={(event) => { if (event.target === event.currentTarget) setDeleteError(""); }}>
+          <section className="w-full max-w-md rounded-3xl border border-amber-100 bg-white p-6 shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
+            <h3 className="text-lg font-black text-slate-900">無法刪除樣品庫存</h3>
+            <p className="mt-3 text-sm leading-6 text-slate-600">{deleteError}</p>
+            <button type="button" onClick={() => setDeleteError("")} className="mt-5 w-full rounded-xl bg-emerald-700 py-3 text-sm font-semibold text-white">我知道了</button>
+          </section>
+        </div>
       )}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -302,7 +333,7 @@ export function SampleInventoryView({
                   <td className="px-5 py-4 text-slate-500">{item.storageLocation || "—"}</td>
                   <td className="px-5 py-4 text-slate-500">{formatDate(item.updatedAt)}</td>
                   <td className="px-5 py-4 text-slate-500">{item.note || "—"}</td>
-                  <td className="px-5 py-4 text-right">
+                  <td className="space-x-2 px-5 py-4 text-right">
                     <button
                       type="button"
                       disabled={!canManage}
@@ -315,6 +346,14 @@ export function SampleInventoryView({
                       className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       編輯
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canManage}
+                      onClick={() => setDeleteTarget(item)}
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      刪除
                     </button>
                   </td>
                 </tr>
